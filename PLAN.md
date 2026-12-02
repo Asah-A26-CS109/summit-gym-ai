@@ -135,7 +135,7 @@ daftar member cukup satu panggilan:
 - `tanggal_acuan` opsional (default hari ini WIB). `tanggal_kunjungan` berisi kunjungan 60 hari terakhir.
 - Validasi: `tanggal_daftar ≤ tanggal_acuan`, `tanggal_daftar ≤ tanggal_akhir`, `jumlah_perpanjangan ≥ 0`,
   tanggal kunjungan tidak setelah `tanggal_acuan`, `nama_paket` termasuk enum yang dikenal.
-- Respons `data`: `[{ "id_member", "skor", "label", "fitur": {...} }]` ditambah `model_version`.
+- Respons `data`: `{ "model_version", "tanggal_acuan", "hasil": [{ "id_member", "skor", "label", "fitur": {...} }] }`.
   `fitur` ikut dikirim agar bisa dijelaskan ke admin dan memudahkan debug.
 
 `POST /api/v1/generate-reminder`, header `X-API-Key`:

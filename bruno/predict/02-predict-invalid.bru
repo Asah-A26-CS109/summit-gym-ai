@@ -1,0 +1,47 @@
+meta {
+  name: 02 - Predict Renewal Risk (Invalid)
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/predict-renewal-risk
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-Key: {{apiKey}}
+}
+
+body:json {
+  {
+    "tanggal_acuan": "2026-11-24",
+    "members": [
+      {
+        "id_member": 12,
+        "nama_paket": "Gym+Treadmill",
+        "tanggal_akhir": "2026-12-01",
+        "jumlah_perpanjangan": -1,
+        "tanggal_kunjungan": [
+          "2026-11-20"
+        ]
+      }
+    ]
+  }
+}
+
+tests {
+  test("Status harus 422 Unprocessable Entity", function () {
+    expect(res.getStatus()).to.equal(422);
+  });
+
+  test("Success bernilai string false", function () {
+    expect(res.getBody().success).to.equal("false");
+  });
+
+  test("Message diawali Input tidak valid", function () {
+    expect(res.getBody().message).to.be.a("string");
+    expect(res.getBody().message.startsWith("Input tidak valid")).to.be.true;
+  });
+}

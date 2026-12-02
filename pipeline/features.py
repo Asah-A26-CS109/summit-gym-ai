@@ -2,7 +2,7 @@
 
 `build_features()` dipanggil per periode saat training (tanggal_acuan = H-7)
 dan per member saat serving (tanggal_acuan = hari ini). Karena fungsinya sama,
-fitur di kedua jalur dijamin identik (dicek oleh tests/test_features.py).
+fitur di kedua jalur dijamin identik (dicek oleh tests/test_pipeline.py).
 
 Aturan anti-kebocoran: hanya kunjungan dengan tanggal < tanggal_acuan yang dipakai.
 """

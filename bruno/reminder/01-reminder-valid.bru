@@ -1,0 +1,48 @@
+meta {
+  name: 01 - Generate Reminder (Valid)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/generate-reminder
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-Key: {{apiKey}}
+}
+
+body:json {
+  {
+    "nama": "Budi Santoso",
+    "nama_paket": "Gym",
+    "tanggal_jatuh_tempo": "2026-12-01",
+    "tanggal_acuan": "2026-11-24"
+  }
+}
+
+tests {
+  test("Status harus 200 OK", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Success bernilai string true", function () {
+    expect(res.getBody().success).to.equal("true");
+  });
+
+  test("Sumber berasal dari gemini atau template", function () {
+    expect(["gemini", "template"]).to.include(res.getBody().data.sumber);
+  });
+
+  test("Draf memuat nama dan tanggal jatuh tempo", function () {
+    const draf = res.getBody().data.draf;
+    expect(draf).to.include("Budi Santoso");
+    expect(draf).to.include("1 Desember 2026");
+  });
+
+  test("Sisa hari bernilai 7", function () {
+    expect(res.getBody().data.sisa_hari).to.equal(7);
+  });
+}
