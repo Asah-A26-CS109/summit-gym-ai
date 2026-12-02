@@ -1,0 +1,292 @@
+"""Satu perintah untuk melatih, mengevaluasi, dan menyimpan model.
+
+    python -m training.train                 # semua model, termasuk NN
+    python -m training.train --tanpa-nn      # lebih cepat, tanpa TensorFlow
+
+Urutan kerja:
+1. Muat data -> cek kualitas -> bentuk label dan fitur (cutoff H-7).
+2. Sisihkan 20% data uji per grup member (stratified) SEBELUM fit apa pun.
+3. Tuning grid kecil + 5-fold StratifiedGroupKFold di data latih saja.
+4. Tes sanitas label diacak dan ablation fitur artefak.
+5. Pilih model dari metrik utama CV; data uji dievaluasi sekali di akhir.
+6. Simpan model + model_meta.json + reports/comparison.{csv,md}.
+"""
+
+import argparse
+import hashlib
+import json
+import logging
+import random
+import warnings
+from datetime import datetime
+from pathlib import Path
+
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.base import clone
+from sklearn.model_selection import GridSearchCV, StratifiedGroupKFold
+from sklearn.pipeline import Pipeline
+
+from app.services.model import AMBANG_DEFAULT, label_dari_skor
+from pipeline.checks import cek_data
+from pipeline.features import FITUR_NUMERIK, SEMUA_FITUR
+from pipeline.label import build_dataset, tanggal_akhir_data
+from pipeline.load import load_tables
+from training.evaluate import (
+    SCORING_SKLEARN,
+    evaluasi_cv,
+    hitung_metrik,
+    ke_markdown,
+    tabel_cv,
+    tabel_uji,
+)
+from training.models import GRID_TUNING, SEED, buat_model
+
+logger = logging.getLogger("training")
+
+FITUR_ARTEFAK = ["jumlah_perpanjangan", "lama_member_hari"]
+BASELINE = ["baseline_mayoritas", "baseline_aturan"]
+
+
+def set_seed(seed: int) -> None:
+    random.seed(seed)
+    np.random.seed(seed)
+
+
+def hash_data(data_dir: Path) -> str:
+    h = hashlib.sha256()
+    for p in sorted(Path(data_dir).glob("*.csv")):
+        h.update(p.name.encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def pisah_uji(X, y, grup, seed):
+    sgkf = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
+    idx_latih, idx_uji = next(sgkf.split(X, y, grup))
+    return idx_latih, idx_uji
+
+
+def tuning(nama, model, X, y, grup, cv, scoring):
+    grid = GRID_TUNING.get(nama)
+    if not grid:
+        return model, {}
+    gs = GridSearchCV(model, grid, scoring=scoring, cv=cv, n_jobs=1, refit=False)
+    gs.fit(X, y, groups=grup)
+    logger.info("Tuning %s: %s (skor %.3f)", nama, gs.best_params_, gs.best_score_)
+    return clone(model).set_params(**gs.best_params_), gs.best_params_
+
+
+def simpan_model(nama, model, out_dir: Path) -> str:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for f in ["model.pkl", "model.keras", "preprocessor.pkl"]:
+        (out_dir / f).unlink(missing_ok=True)
+    if nama == "neural_network":
+        joblib.dump(model.named_steps["pre"], out_dir / "preprocessor.pkl")
+        model.named_steps["clf"].model_.save(out_dir / "model.keras")
+        return "keras"
+    if nama == "logistic_regression_smote":
+        # SMOTE hanya dipakai saat fit; serving cukup preprocessor + classifier (tanpa imblearn).
+        model = Pipeline([("pre", model.named_steps["pre"]), ("clf", model.named_steps["clf"])])
+    joblib.dump(model, out_dir / "model.pkl")
+    return "sklearn"
+
+
+def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
+             metrik_utama: str, seed: int) -> dict:
+    set_seed(seed)
+    t = load_tables(data_dir)
+    cek_data(t)
+    akhir = tanggal_akhir_data(t)
+    periode, X, y, grup = build_dataset(t, akhir)
+    X = X[SEMUA_FITUR]
+    logger.info("Periode berlabel: %d, proporsi label 1: %.3f", len(y), y.mean())
+
+    idx_latih, idx_uji = pisah_uji(X, y, grup, seed)
+    X_latih, y_latih, g_latih = X.iloc[idx_latih], y[idx_latih], grup[idx_latih]
+    X_uji, y_uji = X.iloc[idx_uji], y[idx_uji]
+    assert not set(g_latih) & set(grup[idx_uji]), "member bocor antara latih dan uji"
+
+    cv = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
+    scoring = SCORING_SKLEARN[metrik_utama]
+
+    nama_model = BASELINE + ["logistic_regression", "logistic_regression_smote", "random_forest"]
+    if pakai_nn:
+        nama_model.append("neural_network")
+
+    # 1) Tuning + CV utama (hanya data latih)
+    model_final, param_terbaik, hasil_cv = {}, {}, {}
+    for nama in nama_model:
+        m, param = tuning(nama, buat_model(nama), X_latih, y_latih, g_latih, cv, scoring)
+        model_final[nama], param_terbaik[nama] = m, param
+        logger.info("CV %s ...", nama)
+        hasil_cv[nama] = evaluasi_cv(m, X_latih, y_latih, g_latih, cv)
+
+    # 2) Tes sanitas: label diacak
+    rng = np.random.default_rng(seed)
+    y_acak = rng.permutation(y_latih)
+    hasil_acak = {}
+    for nama in nama_model:
+        if nama in BASELINE:
+            continue
+        logger.info("Label acak %s ...", nama)
+        hasil_acak[nama] = evaluasi_cv(model_final[nama], X_latih, y_acak, g_latih, cv)
+
+    # 3) Ablation: tanpa fitur artefak
+    fitur_ablation = [f for f in FITUR_NUMERIK if f not in FITUR_ARTEFAK]
+    hasil_ablation = {}
+    for nama in nama_model:
+        if nama in BASELINE:
+            continue
+        logger.info("Ablation %s ...", nama)
+        m = buat_model(nama, fitur_numerik=fitur_ablation).set_params(**param_terbaik[nama])
+        hasil_ablation[nama] = evaluasi_cv(m, X_latih, y_latih, g_latih, cv)
+
+    # 3b) Hanya periode pertama (jumlah_perpanjangan == 0), semua fitur.
+    # Di data dummy, periode ke-2 selalu berlabel 1 dan jendela 30 hari periode pertama
+    # mencakup hari sebelum daftar, sehingga kunjungan_30h ikut menjadi proksi "periode ke berapa".
+    # Subset ini menguji apakah ada sinyal PERILAKU yang tersisa.
+    pertama = (X_latih["jumlah_perpanjangan"] == 0).to_numpy()
+    hasil_pertama = {}
+    for nama in nama_model:
+        if nama == "baseline_aturan":
+            continue
+        logger.info("Periode pertama %s ...", nama)
+        hasil_pertama[nama] = evaluasi_cv(
+            model_final[nama], X_latih[pertama], y_latih[pertama], g_latih[pertama], cv
+        )
+
+    # 4) Pemilihan model dari CV (bukan data uji)
+    kandidat = [n for n in nama_model if n not in BASELINE]
+    terpilih = max(kandidat, key=lambda n: hasil_cv[n][f"{metrik_utama}_mean"])
+    logger.info("Model terpilih (CV %s): %s", metrik_utama, terpilih)
+
+    # 5) Evaluasi data uji sekali di akhir
+    hasil_uji, model_latih = {}, {}
+    for nama in nama_model:
+        m = clone(model_final[nama]).fit(X_latih, y_latih)
+        model_latih[nama] = m
+        hasil_uji[nama] = hitung_metrik(y_uji, m.predict_proba(X_uji)[:, 1])
+
+    # 6) Simpan model terpilih + metadata
+    jenis = simpan_model(terpilih, model_latih[terpilih], model_dir)
+    skor_uji = model_latih[terpilih].predict_proba(X_uji)[:, 1]
+    sebaran_label = pd.Series([label_dari_skor(s, AMBANG_DEFAULT) for s in skor_uji]).value_counts()
+    meta = {
+        "version": f"{terpilih}-{datetime.now():%Y%m%d}",
+        "jenis": jenis,
+        "model": terpilih,
+        "parameter": {k: (list(v) if isinstance(v, tuple) else v) for k, v in param_terbaik[terpilih].items()},
+        "fitur": SEMUA_FITUR,
+        "ambang": AMBANG_DEFAULT,
+        "metrik_utama": metrik_utama,
+        "metrik_cv": hasil_cv[terpilih],
+        "metrik_uji": hasil_uji[terpilih],
+        "sebaran_label_uji": sebaran_label.to_dict(),
+        "n_latih": int(len(y_latih)),
+        "n_uji": int(len(y_uji)),
+        "proporsi_label_1": float(y.mean()),
+        "akhir_data": akhir.date().isoformat(),
+        "hash_data": hash_data(data_dir),
+        "tanggal_latih": datetime.now().isoformat(timespec="seconds"),
+        "seed": seed,
+        "catatan": "Dilatih pada data dummy; metrik bukan klaim performa pada data asli.",
+    }
+    (model_dir / "model_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    # 7) Laporan
+    tulis_laporan(report_dir, meta, hasil_cv, hasil_acak, hasil_ablation, hasil_pertama,
+                  hasil_uji, param_terbaik, len(y), float(y.mean()), periode, X)
+    return meta
+
+
+def tulis_laporan(report_dir: Path, meta, hasil_cv, hasil_acak, hasil_ablation, hasil_pertama,
+                  hasil_uji, param_terbaik, n, prevalensi, periode, X):
+    report_dir.mkdir(parents=True, exist_ok=True)
+    df_cv, df_acak, df_abl, df_pertama, df_uji = (
+        tabel_cv(hasil_cv), tabel_cv(hasil_acak), tabel_cv(hasil_ablation),
+        tabel_cv(hasil_pertama), tabel_uji(hasil_uji),
+    )
+    gabung = pd.concat(
+        [df_cv.assign(bagian="cv_latih"), df_acak.assign(bagian="cv_label_acak"),
+         df_abl.assign(bagian="cv_ablation"), df_pertama.assign(bagian="cv_periode_pertama"),
+         df_uji.astype(str).assign(bagian="uji_20persen")],
+        ignore_index=True,
+    )
+    rata_fitur = (
+        X.assign(label=periode["label"].to_numpy(), periode_ke=periode["jumlah_perpanjangan"].to_numpy() + 1)
+        .groupby(["periode_ke", "label"])[["kunjungan_30h", "hari_sejak_kunjungan_terakhir", "lama_member_hari"]]
+        .mean().round(2).reset_index()
+    )
+    gabung[["bagian"] + [c for c in gabung.columns if c != "bagian"]].to_csv(
+        report_dir / "comparison.csv", index=False
+    )
+
+    per_urutan = periode.groupby("jumlah_perpanjangan")["label"].agg(["size", "mean"]).round(3)
+    teks = f"""# Perbandingan model — {meta['tanggal_latih']}
+
+> Data dummy. Angka di bawah adalah bukti proses dan keterbatasan data, bukan performa model pada data asli.
+
+- Periode berlabel: **{n}** (latih {meta['n_latih']}, uji {meta['n_uji']}, dipisah per member)
+- Proporsi label 1 (tidak memperpanjang): **{prevalensi:.3f}** -> baseline PR-AUC ≈ {prevalensi:.3f}
+- Akhir data: {meta['akhir_data']} · hash data: `{meta['hash_data']}` · seed {meta['seed']}
+- Metrik utama pemilihan: `{meta['metrik_utama']}` (rata-rata 5-fold CV di data latih)
+- **Model terpilih: `{meta['model']}`** · parameter: `{meta['parameter']}`
+- Ambang klasifikasi 0,5; label risiko memakai ambang {meta['ambang']}
+
+## 1. Cross-validation 5-fold (data latih, StratifiedGroupKFold per member)
+{ke_markdown(df_cv)}
+
+## 2. Data uji 20% (dievaluasi sekali, model dilatih ulang di seluruh data latih)
+{ke_markdown(df_uji)}
+
+## 3. Tes sanitas: label diacak (seharusnya turun ke level acak, ROC-AUC ≈ 0,5)
+{ke_markdown(df_acak)}
+
+## 4. Ablation: tanpa {', '.join(FITUR_ARTEFAK)}
+Jika performa turun ke level baseline, berarti sinyal hanya berasal dari artefak data
+(perpanjangan maksimal 1 kali di data dummy).
+
+{ke_markdown(df_abl)}
+
+## 5. Hanya periode pertama (semua fitur) — uji penentu sinyal perilaku
+Periode ke-2 selalu berlabel 1, dan jendela 30 hari periode pertama mencakup hari sebelum
+mendaftar, sehingga `kunjungan_30h` ikut membedakan periode ke-1 dan ke-2. Jika di subset ini
+ROC-AUC ≈ 0,5, berarti perilaku kunjungan tidak membawa sinyal sama sekali.
+
+{ke_markdown(df_pertama)}
+
+## 6. Label per jumlah perpanjangan sebelumnya
+{ke_markdown(per_urutan.reset_index().rename(columns={'size': 'n', 'mean': 'proporsi_label_1'}))}
+
+## 7. Rata-rata fitur per periode ke- dan label
+{ke_markdown(rata_fitur)}
+
+## 8. Parameter hasil tuning
+{ke_markdown(pd.DataFrame([{'model': k, 'parameter': str(v)} for k, v in param_terbaik.items()]))}
+"""
+    (report_dir / "comparison.md").write_text(teks, encoding="utf-8")
+
+
+def main(argv=None):
+    from app.config import get_settings
+
+    s = get_settings()
+    ap = argparse.ArgumentParser(description="Latih dan evaluasi model risiko perpanjangan")
+    ap.add_argument("--data-dir", type=Path, default=s.data_dir)
+    ap.add_argument("--model-dir", type=Path, default=s.model_dir)
+    ap.add_argument("--report-dir", type=Path, default=Path("reports"))
+    ap.add_argument("--tanpa-nn", action="store_true", help="lewati Neural Network (tanpa TensorFlow)")
+    ap.add_argument("--metrik-utama", default="f1_macro", choices=sorted(SCORING_SKLEARN))
+    ap.add_argument("--seed", type=int, default=SEED)
+    a = ap.parse_args(argv)
+    # Peringatan kosmetik kombinasi scikit-learn 1.6 + SciPy baru (opsi solver 'iprint').
+    warnings.filterwarnings("ignore", message="Unknown solver options: iprint")
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    meta = jalankan(a.data_dir, a.model_dir, a.report_dir, not a.tanpa_nn, a.metrik_utama, a.seed)
+    print(json.dumps({k: meta[k] for k in ["version", "model", "metrik_cv", "metrik_uji"]}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

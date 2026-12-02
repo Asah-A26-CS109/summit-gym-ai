@@ -244,9 +244,12 @@ Python 3.12, versi library dipin. `random_state=42` di semua tempat, dan seed TF
   dan pembanding.
 - Output: `reports/comparison.csv` + `.md`, `models/model.pkl` atau `.keras`, `models/model_meta.json`
   (versi, daftar fitur, ambang label, metrik, tanggal latih, hash data).
-- ✅ Selesai: `python -m training.train` menjalankan semuanya dan menghasilkan tabel. Perkiraan pada data
-  sekarang: F1 model ≈ baseline mayoritas; AUC di atas 0,5 hanya karena artefak perpanjangan, dan ablation
-  mengembalikannya ke sekitar 0,5. Ini dicatat sebagai bukti keterbatasan data, bukan performa model.
+- ✅ Selesai: `python -m training.train` menjalankan semuanya dan menghasilkan tabel. Ini dicatat sebagai
+  bukti keterbatasan data, bukan performa model.
+  - Hasil nyata (3 Des): ablation tanpa `jumlah_perpanjangan` dan `lama_member_hari` masih memberi ROC-AUC
+    ≈ 0,67–0,70. Penyebabnya, `kunjungan_30h` periode pertama ikut menghitung hari sebelum daftar
+    (rata-rata 11,7 dibanding 15,2 di periode ke-2), sehingga fitur ini juga menjadi proksi "periode ke berapa".
+  - Uji penentu ditambahkan: evaluasi khusus periode pertama memberi ROC-AUC ≈ 0,45–0,50 untuk semua model.
 
 ### Tahap 5 — Ringkasan untuk advisor
 - README berisi masalah, pengguna (admin), cara lama (cek manual di buku), definisi label, titik prediksi, fitur,
