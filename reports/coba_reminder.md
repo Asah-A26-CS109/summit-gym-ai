@@ -1,0 +1,18 @@
+# Uji manual draf pesan pengingat
+
+Model: `gemini-2.5-flash` · jumlah: 10
+
+| # | nama | paket | jatuh tempo | sisa | sumber | lolos | draf |
+|---|---|---|---|---|---|---|---|
+| 1 | Bayu Anggraini | Gym | 2025-02-17 | 3 | template (gemini_tidak_dikonfigurasi) | ya | Halo Kak Bayu Anggraini, kami dari Summit Gym ingin mengingatkan bahwa membership paket Gym Kakak akan berakhir pada 17 Februari 2025 (3 hari lagi). Jika ingin melanjutkan, Kakak dapat melakukan perpanjangan di meja admin. Terima kasih. |
+| 2 | Citra Handayani | Gym | 2025-04-06 | 5 | template (gemini_tidak_dikonfigurasi) | ya | Halo Kak Citra Handayani, kami dari Summit Gym ingin mengingatkan bahwa membership paket Gym Kakak akan berakhir pada 6 April 2025 (5 hari lagi). Jika ingin melanjutkan, Kakak dapat melakukan perpanjangan di meja admin. Terima kasih. |
+| 3 | Eko Maulana | Gym | 2026-03-11 | 1 | template (gemini_tidak_dikonfigurasi) | ya | Halo Kak Eko Maulana, kami dari Summit Gym ingin mengingatkan bahwa membership paket Gym Kakak akan berakhir besok, 11 Maret 2026. Jika ingin melanjutkan, Kakak dapat melakukan perpanjangan di meja admin. Terima kasih. |
+| 4 | Rizky Hidayat | Gym | 2026-01-03 | 7 | template (gemini_tidak_dikonfigurasi) | ya | Halo Kak Rizky Hidayat, kami dari Summit Gym ingin mengingatkan bahwa membership paket Gym Kakak akan berakhir pada 3 Januari 2026 (7 hari lagi). Jika ingin melanjutkan, Kakak dapat melakukan perpanjangan di meja admin. Terima kasih. |
+| 5 | Anisa Maharani | Gym+Treadmill | 2026-03-22 | 7 | template (gemini_tidak_dikonfigurasi) | ya | Halo Kak Anisa Maharani, kami dari Summit Gym ingin mengingatkan bahwa membership paket Gym+Treadmill Kakak akan berakhir pada 22 Maret 2026 (7 hari lagi). Jika ingin melanjutkan, Kakak dapat melakukan perpanjangan di meja admin. Terima kasih. |
+| 6 | Citra Kurniawan | Gym | 2025-04-08 | 0 | template (gemini_tidak_dikonfigurasi) | ya | Halo Kak Citra Kurniawan, kami dari Summit Gym ingin mengingatkan bahwa membership paket Gym Kakak berakhir hari ini, 8 April 2025. Jika ingin melanjutkan, Kakak dapat melakukan perpanjangan di meja admin. Terima kasih. |
+| 7 | Eko Permata | Gym | 2026-05-05 | 7 | template (gemini_tidak_dikonfigurasi) | ya | Halo Kak Eko Permata, kami dari Summit Gym ingin mengingatkan bahwa membership paket Gym Kakak akan berakhir pada 5 Mei 2026 (7 hari lagi). Jika ingin melanjutkan, Kakak dapat melakukan perpanjangan di meja admin. Terima kasih. |
+| 8 | Andi Permata | Gym+Treadmill | 2026-10-23 | 3 | template (gemini_tidak_dikonfigurasi) | ya | Halo Kak Andi Permata, kami dari Summit Gym ingin mengingatkan bahwa membership paket Gym+Treadmill Kakak akan berakhir pada 23 Oktober 2026 (3 hari lagi). Jika ingin melanjutkan, Kakak dapat melakukan perpanjangan di meja admin. Terima kasih. |
+| 9 | Mega Pratama | Gym | 2026-02-12 | 0 | template (gemini_tidak_dikonfigurasi) | ya | Halo Kak Mega Pratama, kami dari Summit Gym ingin mengingatkan bahwa membership paket Gym Kakak berakhir hari ini, 12 Februari 2026. Jika ingin melanjutkan, Kakak dapat melakukan perpanjangan di meja admin. Terima kasih. |
+| 10 | Maya Setiawan | Gym | 2025-09-26 | 7 | template (gemini_tidak_dikonfigurasi) | ya | Halo Kak Maya Setiawan, kami dari Summit Gym ingin mengingatkan bahwa membership paket Gym Kakak akan berakhir pada 26 September 2025 (7 hari lagi). Jika ingin melanjutkan, Kakak dapat melakukan perpanjangan di meja admin. Terima kasih. |
+
+**Lolos validator: 10/10**

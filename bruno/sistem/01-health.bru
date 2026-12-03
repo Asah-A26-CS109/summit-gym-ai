@@ -1,0 +1,25 @@
+meta {
+  name: 01 - Health Check
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/health
+  body: none
+  auth: none
+}
+
+tests {
+  test("Status harus 200 OK", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Success bernilai string true", function () {
+    expect(res.getBody().success).to.equal("true");
+  });
+
+  test("data.status bernilai ok", function () {
+    expect(res.getBody().data.status).to.equal("ok");
+  });
+}

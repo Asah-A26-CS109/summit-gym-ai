@@ -1,0 +1,59 @@
+meta {
+  name: 01 - Predict Renewal Risk (Valid)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v1/predict-renewal-risk
+  body: json
+  auth: none
+}
+
+headers {
+  X-API-Key: {{apiKey}}
+}
+
+body:json {
+  {
+    "tanggal_acuan": "2026-11-24",
+    "members": [
+      {
+        "id_member": 12,
+        "nama_paket": "Gym+Treadmill",
+        "tanggal_daftar": "2026-09-01",
+        "tanggal_akhir": "2026-12-01",
+        "jumlah_perpanjangan": 2,
+        "tanggal_kunjungan": [
+          "2026-11-20",
+          "2026-11-18",
+          "2026-10-30"
+        ]
+      }
+    ]
+  }
+}
+
+tests {
+  test("Status harus 200 OK", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+
+  test("Success bernilai string true", function () {
+    expect(res.getBody().success).to.equal("true");
+  });
+
+  test("Label risiko berupa Rendah, Sedang, atau Tinggi", function () {
+    expect(["Rendah", "Sedang", "Tinggi"]).to.include(res.getBody().data.hasil[0].label);
+  });
+
+  test("Skor berada di rentang 0 sampai 1", function () {
+    const skor = res.getBody().data.hasil[0].skor;
+    expect(skor).to.be.a("number");
+    expect(skor).to.be.within(0, 1);
+  });
+
+  test("model_version tersedia", function () {
+    expect(res.getBody().data).to.have.property("model_version");
+  });
+}

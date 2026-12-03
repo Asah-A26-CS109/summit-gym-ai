@@ -1,0 +1,57 @@
+{
+  "version": "random_forest-20261203",
+  "jenis": "sklearn",
+  "model": "random_forest",
+  "parameter": {
+    "clf__max_depth": null,
+    "clf__min_samples_leaf": 5
+  },
+  "fitur": [
+    "kunjungan_30h",
+    "hari_sejak_kunjungan_terakhir",
+    "belum_pernah_kunjungan",
+    "lama_member_hari",
+    "jumlah_perpanjangan",
+    "nama_paket"
+  ],
+  "ambang": {
+    "sedang": 0.4,
+    "tinggi": 0.7
+  },
+  "metrik_utama": "f1_macro",
+  "metrik_cv": {
+    "precision_1_mean": 0.872959318474295,
+    "recall_1_mean": 0.5433560090702948,
+    "f1_1_mean": 0.6683920574416787,
+    "f1_macro_mean": 0.6142644997713722,
+    "pr_auc_mean": 0.8734751151486106,
+    "roc_auc_mean": 0.6950602820785011,
+    "precision_1_sd": 0.01807510774242372,
+    "recall_1_sd": 0.050705287875126924,
+    "f1_1_sd": 0.03660131924012574,
+    "f1_macro_sd": 0.035350651323604515,
+    "pr_auc_sd": 0.010248100083697783,
+    "roc_auc_sd": 0.03746811986510775
+  },
+  "metrik_uji": {
+    "precision_1": 0.8468468468468469,
+    "recall_1": 0.5136612021857924,
+    "f1_1": 0.6394557823129252,
+    "f1_macro": 0.5970388155262105,
+    "pr_auc": 0.8796243485266115,
+    "roc_auc": 0.7237803673711238
+  },
+  "sebaran_label_uji": {
+    "Rendah": 108,
+    "Sedang": 79,
+    "Tinggi": 79
+  },
+  "n_latih": 1035,
+  "n_uji": 266,
+  "proporsi_label_1": 0.6994619523443505,
+  "akhir_data": "2026-11-22",
+  "hash_data": "3351a46704ef30ca",
+  "tanggal_latih": "2026-12-03T00:10:24",
+  "seed": 42,
+  "catatan": "Dilatih pada data dummy; metrik bukan klaim performa pada data asli."
+}

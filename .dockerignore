@@ -1,0 +1,11 @@
+.venv
+.env
+.git
+data
+reports
+tests
+training
+scripts
+bruno
+__pycache__
+*.pyc

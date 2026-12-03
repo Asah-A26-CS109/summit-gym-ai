@@ -1,0 +1,41 @@
+meta {
+  name: 03 - Predict Renewal Risk (No API Key)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/predict-renewal-risk
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "tanggal_acuan": "2026-11-24",
+    "members": [
+      {
+        "id_member": 12,
+        "nama_paket": "Gym+Treadmill",
+        "tanggal_daftar": "2026-09-01",
+        "tanggal_akhir": "2026-12-01",
+        "jumlah_perpanjangan": 2,
+        "tanggal_kunjungan": [
+          "2026-11-20",
+          "2026-11-18",
+          "2026-10-30"
+        ]
+      }
+    ]
+  }
+}
+
+tests {
+  test("Status harus 401 Unauthorized", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+
+  test("Message API key tidak valid", function () {
+    expect(res.getBody().message).to.equal("API key tidak valid atau tidak dikirim");
+  });
+}

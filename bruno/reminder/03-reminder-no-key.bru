@@ -1,0 +1,26 @@
+meta {
+  name: 03 - Generate Reminder (No API Key)
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v1/generate-reminder
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "nama": "Budi Santoso",
+    "nama_paket": "Gym",
+    "tanggal_jatuh_tempo": "2026-12-01",
+    "tanggal_acuan": "2026-11-24"
+  }
+}
+
+tests {
+  test("Status harus 401 Unauthorized", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}
