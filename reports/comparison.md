@@ -1,4 +1,4 @@
-# Perbandingan model — 2026-12-11T21:58:05
+# Perbandingan model — 2026-12-11T22:33:50
 
 > Data dummy. Angka di bawah adalah bukti proses dan keterbatasan data, bukan performa model pada data asli.
 
@@ -8,6 +8,7 @@
 - Metrik utama pemilihan: `f1_macro` (rata-rata 5-fold CV di data latih)
 - **Model terpilih: `random_forest`** · parameter: `{'clf__max_depth': 4, 'clf__min_samples_leaf': 5}`
 - Ambang klasifikasi 0,5; label risiko memakai ambang {'sedang': 0.4, 'tinggi': 0.7}
+- `isolation_forest` adalah pembanding anomaly detection (dilatih tanpa label); dievaluasi, tetapi tidak ikut dipilih
 
 ## 1. Cross-validation 5-fold (data latih, StratifiedGroupKFold per member)
 | model | precision_1 | recall_1 | f1_1 | f1_macro | f1_weighted | pr_auc | roc_auc |
@@ -18,6 +19,7 @@
 | logistic_regression_smote | 0.541 ± 0.030 | 0.712 ± 0.049 | 0.614 ± 0.029 | 0.679 ± 0.023 | 0.700 ± 0.026 | 0.644 ± 0.031 | 0.768 ± 0.031 |
 | random_forest | 0.562 ± 0.034 | 0.667 ± 0.039 | 0.609 ± 0.022 | 0.687 ± 0.019 | 0.711 ± 0.023 | 0.641 ± 0.028 | 0.767 ± 0.034 |
 | neural_network | 0.525 ± 0.022 | 0.749 ± 0.046 | 0.617 ± 0.024 | 0.671 ± 0.025 | 0.688 ± 0.031 | 0.602 ± 0.026 | 0.756 ± 0.023 |
+| isolation_forest | 0.316 ± 0.039 | 0.321 ± 0.048 | 0.315 ± 0.022 | 0.474 ± 0.020 | 0.524 ± 0.022 | 0.360 ± 0.034 | 0.460 ± 0.038 |
 
 ## 2. Data uji 20% (dievaluasi sekali, model dilatih ulang di seluruh data latih)
 | model | precision_1 | recall_1 | f1_1 | f1_macro | f1_weighted | pr_auc | roc_auc |
@@ -28,6 +30,7 @@
 | logistic_regression_smote | 0.582 | 0.699 | 0.635 | 0.698 | 0.716 | 0.692 | 0.785 |
 | random_forest | 0.603 | 0.66 | 0.63 | 0.703 | 0.724 | 0.679 | 0.776 |
 | neural_network | 0.559 | 0.746 | 0.639 | 0.689 | 0.704 | 0.662 | 0.767 |
+| isolation_forest | 0.348 | 0.335 | 0.341 | 0.492 | 0.534 | 0.392 | 0.489 |
 
 ## 3. Tes sanitas: label diacak (seharusnya turun ke level acak, ROC-AUC ≈ 0,5)
 | model | precision_1 | recall_1 | f1_1 | f1_macro | f1_weighted | pr_auc | roc_auc |
@@ -36,6 +39,7 @@
 | logistic_regression_smote | 0.352 ± 0.015 | 0.546 ± 0.038 | 0.428 ± 0.015 | 0.492 ± 0.009 | 0.513 ± 0.014 | 0.358 ± 0.029 | 0.510 ± 0.019 |
 | random_forest | 0.338 ± 0.036 | 0.511 ± 0.064 | 0.406 ± 0.043 | 0.477 ± 0.030 | 0.500 ± 0.035 | 0.350 ± 0.039 | 0.492 ± 0.032 |
 | neural_network | 0.335 ± 0.031 | 0.360 ± 0.082 | 0.343 ± 0.040 | 0.489 ± 0.030 | 0.535 ± 0.039 | 0.336 ± 0.022 | 0.478 ± 0.034 |
+| isolation_forest | 0.338 ± 0.055 | 0.340 ± 0.046 | 0.338 ± 0.045 | 0.495 ± 0.031 | 0.544 ± 0.023 | 0.346 ± 0.036 | 0.495 ± 0.036 |
 
 ## 4. Ablation: tanpa jumlah_perpanjangan, lama_member_hari
 Jika performa turun ke level baseline, berarti sinyal hanya berasal dari riwayat perpanjangan,
@@ -47,6 +51,7 @@ bukan dari perilaku kunjungan.
 | logistic_regression_smote | 0.544 ± 0.023 | 0.704 ± 0.052 | 0.613 ± 0.028 | 0.680 ± 0.022 | 0.702 ± 0.026 | 0.637 ± 0.033 | 0.764 ± 0.028 |
 | random_forest | 0.563 ± 0.029 | 0.663 ± 0.043 | 0.607 ± 0.016 | 0.686 ± 0.012 | 0.711 ± 0.015 | 0.634 ± 0.034 | 0.760 ± 0.025 |
 | neural_network | 0.540 ± 0.030 | 0.704 ± 0.030 | 0.610 ± 0.018 | 0.677 ± 0.022 | 0.698 ± 0.027 | 0.614 ± 0.027 | 0.760 ± 0.028 |
+| isolation_forest | 0.360 ± 0.061 | 0.368 ± 0.060 | 0.362 ± 0.050 | 0.510 ± 0.035 | 0.556 ± 0.029 | 0.397 ± 0.034 | 0.523 ± 0.032 |
 
 ## 4b. Tanpa fitur tren (frekuensi_10h_terakhir, tren_kunjungan)
 Bandingkan dengan bagian 1. Selisihnya adalah sumbangan fitur tren kunjungan.
@@ -57,6 +62,21 @@ Bandingkan dengan bagian 1. Selisihnya adalah sumbangan fitur tren kunjungan.
 | logistic_regression_smote | 0.542 ± 0.036 | 0.713 ± 0.052 | 0.615 ± 0.039 | 0.680 ± 0.031 | 0.701 ± 0.032 | 0.642 ± 0.033 | 0.767 ± 0.033 |
 | random_forest | 0.558 ± 0.038 | 0.674 ± 0.048 | 0.609 ± 0.031 | 0.684 ± 0.027 | 0.708 ± 0.030 | 0.631 ± 0.020 | 0.761 ± 0.033 |
 | neural_network | 0.533 ± 0.031 | 0.733 ± 0.068 | 0.616 ± 0.035 | 0.675 ± 0.033 | 0.694 ± 0.036 | 0.610 ± 0.037 | 0.760 ± 0.037 |
+| isolation_forest | 0.348 ± 0.065 | 0.349 ± 0.047 | 0.344 ± 0.033 | 0.496 ± 0.038 | 0.543 ± 0.040 | 0.393 ± 0.043 | 0.508 ± 0.050 |
+
+## 4c. Pengaruh penanganan ketidakseimbangan kelas dan tuning
+Proporsi label 1 = 0.346 (tidak seimbang, sekitar 1 : 2). Dibandingkan: tanpa penanganan,
+`class_weight="balanced"`, SMOTE (hanya di dalam fold latih), dan hasil tuning GridSearchCV.
+
+| model | precision_1 | recall_1 | f1_1 | f1_macro | f1_weighted | pr_auc | roc_auc |
+|---|---|---|---|---|---|---|---|
+| lr_tanpa_penanganan (C=1) | 0.629 ± 0.009 | 0.479 ± 0.053 | 0.543 ± 0.035 | 0.672 ± 0.028 | 0.713 ± 0.032 | 0.644 ± 0.033 | 0.769 ± 0.031 |
+| lr_class_weight (C=1) | 0.542 ± 0.032 | 0.714 ± 0.055 | 0.615 ± 0.031 | 0.680 ± 0.023 | 0.701 ± 0.025 | 0.644 ± 0.033 | 0.769 ± 0.031 |
+| lr_smote (C=1) | 0.541 ± 0.030 | 0.712 ± 0.049 | 0.614 ± 0.029 | 0.679 ± 0.023 | 0.700 ± 0.026 | 0.644 ± 0.031 | 0.768 ± 0.031 |
+| lr_class_weight + tuning | 0.542 ± 0.032 | 0.719 ± 0.057 | 0.617 ± 0.032 | 0.681 ± 0.024 | 0.701 ± 0.026 | 0.644 ± 0.033 | 0.769 ± 0.032 |
+| rf_tanpa_penanganan (default) | 0.628 ± 0.014 | 0.462 ± 0.035 | 0.531 ± 0.024 | 0.666 ± 0.022 | 0.708 ± 0.029 | 0.617 ± 0.008 | 0.750 ± 0.027 |
+| rf_class_weight (default) | 0.548 ± 0.035 | 0.629 ± 0.039 | 0.584 ± 0.023 | 0.670 ± 0.026 | 0.697 ± 0.031 | 0.617 ± 0.009 | 0.749 ± 0.029 |
+| rf_class_weight + tuning | 0.562 ± 0.034 | 0.667 ± 0.039 | 0.609 ± 0.022 | 0.687 ± 0.019 | 0.711 ± 0.023 | 0.641 ± 0.028 | 0.767 ± 0.034 |
 
 ## 5. Hanya periode pertama (semua fitur) — uji penentu sinyal perilaku
 Di periode pertama semua member punya riwayat yang sama (belum pernah memperpanjang), jadi
@@ -71,6 +91,7 @@ perilaku kunjungan tidak membawa sinyal.
 | logistic_regression_smote | 0.648 ± 0.063 | 0.671 ± 0.076 | 0.659 ± 0.068 | 0.674 ± 0.049 | 0.676 ± 0.046 | 0.702 ± 0.065 | 0.722 ± 0.038 |
 | random_forest | 0.654 ± 0.067 | 0.641 ± 0.061 | 0.647 ± 0.059 | 0.670 ± 0.047 | 0.672 ± 0.045 | 0.700 ± 0.063 | 0.724 ± 0.035 |
 | neural_network | 0.622 ± 0.054 | 0.698 ± 0.060 | 0.655 ± 0.027 | 0.655 ± 0.028 | 0.655 ± 0.029 | 0.689 ± 0.072 | 0.708 ± 0.031 |
+| isolation_forest | 0.478 ± 0.058 | 0.502 ± 0.051 | 0.486 ± 0.031 | 0.501 ± 0.029 | 0.502 ± 0.030 | 0.518 ± 0.079 | 0.512 ± 0.046 |
 
 ## 6. Label per jumlah perpanjangan sebelumnya
 | jumlah_perpanjangan | n | proporsi_label_1 |
@@ -145,3 +166,4 @@ perilaku kunjungan tidak membawa sinyal.
 | logistic_regression_smote | {} |
 | random_forest | {'clf__max_depth': 4, 'clf__min_samples_leaf': 5} |
 | neural_network | {} |
+| isolation_forest | {} |

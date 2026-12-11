@@ -1,6 +1,6 @@
 # Uji manual draf pesan pengingat
 
-Model: `gemini-2.5-flash` · jumlah: 10
+Model: `gemini-3.5-flash-lite` · jumlah: 10
 
 | # | nama | paket | jatuh tempo | sisa | sumber | lolos | draf |
 |---|---|---|---|---|---|---|---|

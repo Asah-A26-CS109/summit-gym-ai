@@ -1,0 +1,25 @@
+# Blueprint Render untuk layanan AI Summit Gym (FastAPI).
+# Cara pakai: Render Dashboard -> New -> Blueprint -> pilih repo ini.
+# Nilai rahasia (sync: false) diminta Render saat Blueprint pertama kali dibuat; jangan tulis di file ini.
+services:
+  - type: web
+    name: summit-gym-ai
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: AI_SERVICE_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: GEMINI_THINKING_LEVEL
+        value: low
+      - key: GEMINI_TIMEOUT_DETIK
+        value: "8"
+      - key: KODE_STATUS_VALIDASI
+        value: "422"

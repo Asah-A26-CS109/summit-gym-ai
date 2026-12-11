@@ -47,6 +47,8 @@ logger = logging.getLogger("training")
 
 FITUR_ARTEFAK = ["jumlah_perpanjangan", "lama_member_hari"]
 BASELINE = ["baseline_mayoritas", "baseline_aturan"]
+# Pembanding pendekatan lain (anomaly detection); dievaluasi tetapi tidak ikut dipilih.
+PEMBANDING = ["isolation_forest"]
 
 
 def set_seed(seed: int) -> None:
@@ -114,6 +116,7 @@ def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
     nama_model = BASELINE + ["logistic_regression", "logistic_regression_smote", "random_forest"]
     if pakai_nn:
         nama_model.append("neural_network")
+    nama_model += PEMBANDING
 
     # 1) Tuning + CV utama (hanya data latih)
     model_final, param_terbaik, hasil_cv = {}, {}, {}
@@ -153,7 +156,22 @@ def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
         m = buat_model(nama, fitur_numerik=fitur_tanpa_tren).set_params(**param_terbaik[nama])
         hasil_tanpa_tren[nama] = evaluasi_cv(m, X_latih, y_latih, g_latih, cv)
 
-    # 3b) Hanya periode pertama (jumlah_perpanjangan == 0), semua fitur.
+    # 3b) Pengaruh penanganan ketidakseimbangan kelas dan tuning (CV, data latih)
+    varian = {
+        "lr_tanpa_penanganan (C=1)": buat_model("logistic_regression", clf__class_weight=None),
+        "lr_class_weight (C=1)": buat_model("logistic_regression"),
+        "lr_smote (C=1)": buat_model("logistic_regression_smote"),
+        "lr_class_weight + tuning": model_final["logistic_regression"],
+        "rf_tanpa_penanganan (default)": buat_model("random_forest", clf__class_weight=None),
+        "rf_class_weight (default)": buat_model("random_forest"),
+        "rf_class_weight + tuning": model_final["random_forest"],
+    }
+    hasil_imbalance = {}
+    for nama, m in varian.items():
+        logger.info("Imbalance/tuning %s ...", nama)
+        hasil_imbalance[nama] = evaluasi_cv(m, X_latih, y_latih, g_latih, cv)
+
+    # 3c) Hanya periode pertama (jumlah_perpanjangan == 0), semua fitur.
     # Di data dummy, periode ke-2 selalu berlabel 1 dan jendela 30 hari periode pertama
     # mencakup hari sebelum daftar, sehingga kunjungan_30h ikut menjadi proksi "periode ke berapa".
     # Subset ini menguji apakah ada sinyal PERILAKU yang tersisa.
@@ -166,7 +184,7 @@ def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
         )
 
     # 4) Pemilihan model dari CV (bukan data uji)
-    kandidat = [n for n in nama_model if n not in BASELINE]
+    kandidat = [n for n in nama_model if n not in BASELINE + PEMBANDING]
     terpilih = max(kandidat, key=lambda n: hasil_cv[n][f"{metrik_utama}_mean"])
     logger.info("Model terpilih (CV %s): %s", metrik_utama, terpilih)
 
@@ -205,21 +223,24 @@ def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
 
     # 7) Laporan
     tulis_laporan(report_dir, meta, hasil_cv, hasil_acak, hasil_ablation, hasil_tanpa_tren,
-                  hasil_pertama, hasil_uji, param_terbaik, len(y), float(y.mean()), periode, X)
+                  hasil_imbalance, hasil_pertama, hasil_uji, param_terbaik, len(y), float(y.mean()),
+                  periode, X)
     return meta
 
 
 def tulis_laporan(report_dir: Path, meta, hasil_cv, hasil_acak, hasil_ablation, hasil_tanpa_tren,
-                  hasil_pertama, hasil_uji, param_terbaik, n, prevalensi, periode, X):
+                  hasil_imbalance, hasil_pertama, hasil_uji, param_terbaik, n, prevalensi, periode, X):
     report_dir.mkdir(parents=True, exist_ok=True)
     df_cv, df_acak, df_abl, df_pertama, df_uji = (
         tabel_cv(hasil_cv), tabel_cv(hasil_acak), tabel_cv(hasil_ablation),
         tabel_cv(hasil_pertama), tabel_uji(hasil_uji),
     )
     df_tren = tabel_cv(hasil_tanpa_tren)
+    df_imb = tabel_cv(hasil_imbalance)
     gabung = pd.concat(
         [df_cv.assign(bagian="cv_latih"), df_acak.assign(bagian="cv_label_acak"),
          df_abl.assign(bagian="cv_ablation"), df_tren.assign(bagian="cv_tanpa_tren"),
+         df_imb.assign(bagian="cv_imbalance_tuning"),
          df_pertama.assign(bagian="cv_periode_pertama"),
          df_uji.astype(str).assign(bagian="uji_20persen")],
         ignore_index=True,
@@ -245,6 +266,7 @@ def tulis_laporan(report_dir: Path, meta, hasil_cv, hasil_acak, hasil_ablation, 
 - Metrik utama pemilihan: `{meta['metrik_utama']}` (rata-rata 5-fold CV di data latih)
 - **Model terpilih: `{meta['model']}`** · parameter: `{meta['parameter']}`
 - Ambang klasifikasi 0,5; label risiko memakai ambang {meta['ambang']}
+- `isolation_forest` adalah pembanding anomaly detection (dilatih tanpa label); dievaluasi, tetapi tidak ikut dipilih
 
 ## 1. Cross-validation 5-fold (data latih, StratifiedGroupKFold per member)
 {ke_markdown(df_cv)}
@@ -265,6 +287,12 @@ bukan dari perilaku kunjungan.
 Bandingkan dengan bagian 1. Selisihnya adalah sumbangan fitur tren kunjungan.
 
 {ke_markdown(df_tren)}
+
+## 4c. Pengaruh penanganan ketidakseimbangan kelas dan tuning
+Proporsi label 1 = {prevalensi:.3f} (tidak seimbang, sekitar 1 : 2). Dibandingkan: tanpa penanganan,
+`class_weight="balanced"`, SMOTE (hanya di dalam fold latih), dan hasil tuning GridSearchCV.
+
+{ke_markdown(df_imb)}
 
 ## 5. Hanya periode pertama (semua fitur) — uji penentu sinyal perilaku
 Di periode pertama semua member punya riwayat yang sama (belum pernah memperpanjang), jadi

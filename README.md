@@ -263,8 +263,15 @@ GitHub Actions (`.github/workflows/test.yml`) menjalankan `pytest` di setiap pus
 
 Status: **belum di-deploy.**
 
+Langkah deploy ke Render (gratis) memakai `render.yaml`:
+
+1. Login ke [Render](https://render.com), lalu pilih **New → Blueprint** dan hubungkan repo `Asah-A26-CS109/summit-gym-ai` (branch `main`).
+2. Render membaca `render.yaml` dan meminta dua nilai rahasia: `AI_SERVICE_API_KEY` (string acak panjang, sama dengan yang disimpan Express) dan `GEMINI_API_KEY` (dari Google AI Studio).
+3. Tunggu build selesai, lalu buka `https://<nama-service>.onrender.com/health`. Respons harus `"model_termuat": true` dan `"gemini_terkonfigurasi": true`.
+4. Kirim URL dan `AI_SERVICE_API_KEY` ke tim FS lewat jalur privat. Swagger UI ada di `/docs`.
+
 - `Dockerfile` ditujukan untuk Hugging Face Spaces (Docker, port 7860) atau Render (port dari env `PORT`; default 7860).
-- Env var yang diset sebagai secret di platform: `AI_SERVICE_API_KEY`, `GEMINI_API_KEY`. Opsional: `GEMINI_MODEL` (default `gemini-2.5-flash`), `GEMINI_TIMEOUT_DETIK` (default 8), `KODE_STATUS_VALIDASI` (default 422). Jangan commit `.env`.
+- Env var yang diset sebagai secret di platform: `AI_SERVICE_API_KEY`, `GEMINI_API_KEY`. Opsional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`; model 2.5 hanya tersedia untuk akun yang pernah memakainya), `GEMINI_THINKING_LEVEL` (default `low`; kosongkan untuk model 2.x), `GEMINI_TIMEOUT_DETIK` (default 8), `KODE_STATUS_VALIDASI` (default 422). Jangan commit `.env`.
 - Image serving tidak berisi TensorFlow. Karena model terpilih adalah Random Forest, ini cukup. Jika nanti Neural Network yang terpilih (`models/model.keras`), aktifkan baris `tensorflow-cpu` di `Dockerfile`.
 - `models/` ikut disalin ke image, jadi model harus sudah ada di repo atau di-build sebelum deploy.
 - Free tier bisa tidur saat tidak dipakai, sehingga request pertama lambat (bisa 30-60 detik). Panggil `/health` sebelum demo untuk membangunkan server.
@@ -284,11 +291,44 @@ Cross-validation 5-fold di data latih (`StratifiedGroupKFold` per member), rata-
 | logistic_regression_smote | 0,679 | 0,644 | 0,768 |
 | random_forest | 0,687 | 0,641 | 0,767 |
 | neural_network | 0,671 | 0,602 | 0,756 |
+| isolation_forest (anomaly detection, pembanding, tanpa label) | 0,474 | 0,360 | 0,460 |
 | **random_forest, data uji 20% (dievaluasi sekali)** | 0,703 | 0,679 | 0,776 |
 
 Pada data uji, random forest memberi precision kelas 1 sebesar 0,603, recall 0,660, dan F1 weighted 0,724 (CV: 0,711; baseline mayoritas 0,520).
 
 **Model terpilih: `random_forest`** (`max_depth=4`, `min_samples_leaf=5`), dipilih dari F1 macro rata-rata CV. Data uji hanya dievaluasi sekali di akhir. `models/model.pkl` adalah random forest ini (versi `random_forest-20261211`). Ketidakseimbangan kelas ditangani dengan `class_weight="balanced"`; varian SMOTE untuk LR hasilnya hampir sama, sesuai saran advisor bahwa oversampling belum tentu membantu.
+
+### Penanganan ketidakseimbangan kelas
+
+Proporsi kelas: 34,6% tidak memperpanjang vs 65,4% memperpanjang (sekitar 1 : 2), jadi data tidak seimbang. Pengaruh tiap penanganan (CV 5-fold, data latih; `reports/comparison.md` bagian 4c):
+
+| Konfigurasi | Precision 1 | Recall 1 | F1 kelas 1 | F1 macro | F1 weighted | ROC-AUC |
+|---|---|---|---|---|---|---|
+| LR tanpa penanganan | 0,629 | 0,479 | 0,543 | 0,672 | 0,713 | 0,769 |
+| LR `class_weight="balanced"` | 0,542 | 0,714 | 0,615 | 0,680 | 0,701 | 0,769 |
+| LR SMOTE (di dalam fold latih) | 0,541 | 0,712 | 0,614 | 0,679 | 0,700 | 0,768 |
+| RF tanpa penanganan | 0,628 | 0,462 | 0,531 | 0,666 | 0,708 | 0,750 |
+| RF `class_weight="balanced"` | 0,548 | 0,629 | 0,584 | 0,670 | 0,697 | 0,749 |
+
+- Tanpa penanganan, model lebih jarang menandai member berisiko: recall kelas 1 hanya 0,46-0,48, jadi lebih dari separuh member yang akan berhenti terlewat.
+- `class_weight="balanced"` menaikkan recall ke 0,63-0,71 dan F1 kelas 1 naik sekitar 0,05-0,07. Precision turun, tetapi bagi admin, melewatkan member berisiko lebih mahal daripada mengirim pengingat yang ternyata tidak perlu.
+- SMOTE memberi hasil hampir sama dengan `class_weight`, sesuai catatan advisor bahwa oversampling belum tentu membantu. Karena lebih sederhana, model final memakai `class_weight`.
+- ROC-AUC dan PR-AUC tidak berubah, karena penanganan ini hanya menggeser ambang keputusan, bukan urutan skor.
+
+### Tuning hyperparameter
+
+`GridSearchCV` di dalam CV (data latih saja, metrik `f1_macro`):
+
+| Model | Grid | Terbaik | Sebelum → sesudah (F1 macro / ROC-AUC) |
+|---|---|---|---|
+| Random Forest | `max_depth` ∈ {None, 4, 8}, `min_samples_leaf` ∈ {1, 5, 20} | `max_depth=4`, `min_samples_leaf=5` | 0,670 → 0,687 / 0,749 → 0,767 |
+| Logistic Regression | `C` ∈ {0,01; 0,1; 1; 10} | `C=0,01` | 0,680 → 0,681 / 0,769 → 0,769 |
+
+Pada Random Forest, membatasi kedalaman pohon mengurangi overfitting dan memberi kenaikan terbesar. Pada Logistic Regression, regularisasi hampir tidak berpengaruh karena modelnya sudah sederhana.
+
+### Pembanding anomaly detection (saran advisor)
+
+Advisor menyarankan mencoba pendekatan anomaly detection: member yang tidak memperpanjang dianggap anomali. Isolation Forest dilatih tanpa label pada semua periode latih, dan label hanya dipakai untuk menentukan ambang (proporsi yang ditandai = 34,6%). Hasilnya ROC-AUC 0,46 (CV) dan 0,49 (data uji), tidak lebih baik dari tebakan acak. Penyebabnya, pola yang "tidak biasa" di data justru milik member yang sangat aktif dan sudah lama berlangganan (kelompok yang memperpanjang), bukan member yang berhenti. Member yang berhenti tidak langka (sekitar 1 dari 3), jadi tidak cocok diperlakukan sebagai anomali. Karena itu, model utama tetap supervised.
 
 ### Temuan utama
 
@@ -308,7 +348,7 @@ Prompt (`app/services/prompt.py`):
 - Tanggal diformat di Python ("1 Desember 2026") dan `sisa_hari` dihitung di server. Gemini tidak menghitung apa pun.
 - Instruksi sistem: gaya sopan dan santai, 2-4 kalimat, sapaan "Kak" + nama lengkap; dilarang menyebut promo, diskon, harga, nominal, persentase, jam buka, alamat, nomor telepon, tautan; tidak boleh menulis angka selain tanggal dan sisa hari; hanya memakai isi blok DATA MEMBER. Ada beberapa contoh few-shot.
 - Data member ada di blok terpisah dan diperlakukan sebagai data, bukan instruksi. Field `nama` divalidasi polanya untuk menahan prompt injection.
-- Gemini: model dari env `GEMINI_MODEL`, timeout 8 detik (bisa diubah), satu kali coba ulang untuk timeout/error server, temperature 0,4.
+- Gemini: model dari env `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `thinking_level` rendah, timeout 8 detik (bisa diubah), retry bawaan SDK dimatikan dan diganti satu kali coba ulang untuk timeout/error server (kuota habis langsung ke template), temperature 0,4, `max_output_tokens` 1024 karena token thinking ikut terhitung.
 
 Validator (`app/services/validator.py`) memeriksa:
 
@@ -335,7 +375,7 @@ Data V2 (`*_clean_v2.csv`) lolos semua pengecekan otomatis dan sesuai dengan par
 
 ## Pertanyaan untuk advisor
 
-Sudah dijawab advisor: supervised sebagai model utama (anomaly detection sebagai pembanding), F1 sebagai metrik (laporan memuat F1 macro dan weighted), model tahan imbalance seperti random forest lebih dipilih daripada oversampling, prediksi dijalankan terjadwal (batch) dan disimpan di database.
+Sudah dijawab advisor: supervised sebagai model utama (anomaly detection sebagai pembanding; hasilnya ROC-AUC 0,46, lihat "Pembanding anomaly detection"), F1 sebagai metrik (laporan memuat F1 macro dan weighted), model tahan imbalance seperti random forest lebih dipilih daripada oversampling, prediksi dijalankan terjadwal (batch) dan disimpan di database.
 
 Yang masih terbuka:
 

@@ -87,3 +87,16 @@ def test_meta_dengan_fitur_tak_dikenal_jatuh_ke_dummy(tmp_path):
         json.dumps({"version": "x", "jenis": "sklearn", "fitur": SEMUA_FITUR + ["fitur_hilang"]})
     )
     assert load_model_service(tmp_path).version == "dummy-0"
+
+
+def test_isolation_forest_pembanding():
+    """Anomaly detection: tidak memakai label saat fit, ambang = proporsi label 1 data latih."""
+    X, y = data_sintetis()
+    m = buat_model("isolation_forest").fit(X, y)
+    p = m.predict_proba(X)[:, 1]
+    assert ((p >= 0) & (p <= 1)).all()
+    assert abs((p >= 0.5).mean() - y.mean()) < 0.05  # proporsi yang ditandai ≈ proporsi label 1
+    # Isolation Forest dilatih tanpa label: label diacak -> urutan skor sama persis
+    y_acak = np.random.default_rng(1).permutation(y)
+    p2 = buat_model("isolation_forest").fit(X, y_acak).predict_proba(X)[:, 1]
+    assert (np.argsort(p) == np.argsort(p2)).all()

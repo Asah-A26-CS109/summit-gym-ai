@@ -1,9 +1,10 @@
-"""Definisi model pembanding: baseline, Logistic Regression, Random Forest, Neural Network (Keras)."""
+"""Definisi model pembanding: baseline, Logistic Regression, Random Forest, Neural Network (Keras),
+serta Isolation Forest sebagai pembanding pendekatan anomaly detection (saran advisor)."""
 
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.dummy import DummyClassifier
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.utils.class_weight import compute_class_weight
@@ -38,6 +39,42 @@ class BaselineAturan(BaseEstimator, ClassifierMixin):
 
     def predict_proba(self, X):
         p = np.array([self.p_kelompok_.get(int(g), self.p_umum_) for g in self._kelompok(X)])
+        return np.column_stack([1 - p, p])
+
+    def predict(self, X):
+        return (self.predict_proba(X)[:, 1] >= 0.5).astype(int)
+
+
+class AnomaliIsolationForest(BaseEstimator, ClassifierMixin):
+    """Pembanding anomaly detection: member yang tidak memperpanjang dianggap anomali.
+
+    Isolation Forest dilatih TANPA label (unsupervised) pada semua periode latih.
+    Label hanya dipakai untuk satu hal: ambang, yaitu proporsi periode yang ditandai berisiko
+    = proporsi label 1 di data latih. Skor anomali diubah ke 0..1 dengan sigmoid di sekitar
+    ambang; urutan skor tidak berubah, jadi ROC-AUC dan PR-AUC sama dengan skor mentahnya.
+    """
+
+    def __init__(self, n_estimators=300, random_state=SEED):
+        self.n_estimators = n_estimators
+        self.random_state = random_state
+
+    def _skor(self, X):
+        return -self.model_.score_samples(X)  # makin besar = makin anomali
+
+    def fit(self, X, y):
+        y = np.asarray(y)
+        self.classes_ = np.array([0, 1])
+        self.model_ = IsolationForest(
+            n_estimators=self.n_estimators, random_state=self.random_state
+        ).fit(X)
+        s = self._skor(X)
+        self.ambang_ = float(np.quantile(s, 1 - y.mean()))
+        self.skala_ = float(s.std()) or 1.0
+        return self
+
+    def predict_proba(self, X):
+        z = 4 * (self._skor(X) - self.ambang_) / self.skala_
+        p = 1 / (1 + np.exp(-z))
         return np.column_stack([1 - p, p])
 
     def predict(self, X):
@@ -133,6 +170,8 @@ def buat_model(nama: str, fitur_numerik=None, **param):
         )
     elif nama == "neural_network":
         est = KerasMLP()
+    elif nama == "isolation_forest":
+        est = AnomaliIsolationForest()
     else:
         raise ValueError(f"Model tidak dikenal: {nama}")
     return Pipeline([("pre", pre), ("clf", est)]).set_params(**param)

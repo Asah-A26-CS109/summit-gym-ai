@@ -29,13 +29,23 @@ def get_model_service(request: Request) -> ModelService:
 
 
 @lru_cache
-def _generator_cache(api_key: str, model: str, timeout: float) -> TextGenerator | None:
+def _generator_cache(
+    api_key: str, model: str, timeout: float, thinking_level: str
+) -> TextGenerator | None:
     return build_generator(
-        Settings(gemini_api_key=api_key, gemini_model=model, gemini_timeout_detik=timeout)
+        Settings(
+            gemini_api_key=api_key,
+            gemini_model=model,
+            gemini_timeout_detik=timeout,
+            gemini_thinking_level=thinking_level,
+        )
     )
 
 
 def get_generator(settings: Settings = Depends(get_settings)) -> TextGenerator | None:
     return _generator_cache(
-        settings.gemini_api_key, settings.gemini_model, settings.gemini_timeout_detik
+        settings.gemini_api_key,
+        settings.gemini_model,
+        settings.gemini_timeout_detik,
+        settings.gemini_thinking_level,
     )
