@@ -1,9 +1,10 @@
-"""Definisi model pembanding: baseline, Logistic Regression, Random Forest, Neural Network (Keras)."""
+"""Definisi model pembanding: baseline, Logistic Regression, Random Forest, Neural Network (Keras),
+serta Isolation Forest sebagai pembanding pendekatan anomaly detection (saran advisor)."""
 
 import numpy as np
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.dummy import DummyClassifier
-from sklearn.ensemble import RandomForestClassifier
+from sklearn.ensemble import IsolationForest, RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.utils.class_weight import compute_class_weight
@@ -14,22 +15,66 @@ SEED = 42
 
 
 class BaselineAturan(BaseEstimator, ClassifierMixin):
-    """Aturan sederhana: jumlah_perpanjangan >= 1 -> tidak memperpanjang.
+    """Aturan satu fitur: skor = proporsi label 1 di data latih untuk kelompok kunjungan_30h yang sama.
 
-    Untuk periode pertama, skornya = proporsi label 1 periode pertama di data latih.
-    Dipakai untuk memperlihatkan artefak data dummy (perpanjangan maksimal 1 kali).
+    Ini setara dengan aturan admin "member yang jarang datang berisiko tidak memperpanjang".
+    Model lain baru berarti jika lebih baik dari aturan ini.
+    Kelompok yang tidak ada di data latih memakai proporsi label 1 keseluruhan.
     Menerima DataFrame mentah (tanpa preprocessor).
     """
 
+    BATAS_KELOMPOK = (0, 2, 4, 6, 8, 10, 12, 15, 20)
+
+    def _kelompok(self, X):
+        nilai = X["kunjungan_30h"].fillna(0).to_numpy()
+        return np.searchsorted(self.BATAS_KELOMPOK, nilai, side="right")
+
     def fit(self, X, y):
         y = np.asarray(y)
-        pertama = (X["jumlah_perpanjangan"] == 0).to_numpy()
+        k = self._kelompok(X)
         self.classes_ = np.array([0, 1])
-        self.p_pertama_ = float(y[pertama].mean()) if pertama.any() else float(y.mean())
+        self.p_umum_ = float(y.mean())
+        self.p_kelompok_ = {int(g): float(y[k == g].mean()) for g in np.unique(k)}
         return self
 
     def predict_proba(self, X):
-        p = np.where(X["jumlah_perpanjangan"].to_numpy() >= 1, 1.0, self.p_pertama_)
+        p = np.array([self.p_kelompok_.get(int(g), self.p_umum_) for g in self._kelompok(X)])
+        return np.column_stack([1 - p, p])
+
+    def predict(self, X):
+        return (self.predict_proba(X)[:, 1] >= 0.5).astype(int)
+
+
+class AnomaliIsolationForest(BaseEstimator, ClassifierMixin):
+    """Pembanding anomaly detection: member yang tidak memperpanjang dianggap anomali.
+
+    Isolation Forest dilatih TANPA label (unsupervised) pada semua periode latih.
+    Label hanya dipakai untuk satu hal: ambang, yaitu proporsi periode yang ditandai berisiko
+    = proporsi label 1 di data latih. Skor anomali diubah ke 0..1 dengan sigmoid di sekitar
+    ambang; urutan skor tidak berubah, jadi ROC-AUC dan PR-AUC sama dengan skor mentahnya.
+    """
+
+    def __init__(self, n_estimators=300, random_state=SEED):
+        self.n_estimators = n_estimators
+        self.random_state = random_state
+
+    def _skor(self, X):
+        return -self.model_.score_samples(X)  # makin besar = makin anomali
+
+    def fit(self, X, y):
+        y = np.asarray(y)
+        self.classes_ = np.array([0, 1])
+        self.model_ = IsolationForest(
+            n_estimators=self.n_estimators, random_state=self.random_state
+        ).fit(X)
+        s = self._skor(X)
+        self.ambang_ = float(np.quantile(s, 1 - y.mean()))
+        self.skala_ = float(s.std()) or 1.0
+        return self
+
+    def predict_proba(self, X):
+        z = 4 * (self._skor(X) - self.ambang_) / self.skala_
+        p = 1 / (1 + np.exp(-z))
         return np.column_stack([1 - p, p])
 
     def predict(self, X):
@@ -125,6 +170,8 @@ def buat_model(nama: str, fitur_numerik=None, **param):
         )
     elif nama == "neural_network":
         est = KerasMLP()
+    elif nama == "isolation_forest":
+        est = AnomaliIsolationForest()
     else:
         raise ValueError(f"Model tidak dikenal: {nama}")
     return Pipeline([("pre", pre), ("clf", est)]).set_params(**param)

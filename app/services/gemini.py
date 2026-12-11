@@ -33,15 +33,23 @@ class TextGenerator(Protocol):
 class GoogleGeminiClient:
     """Implementasi asli memakai SDK google-genai. Tidak dipakai di pytest."""
 
-    def __init__(self, api_key: str, model: str, timeout_detik: float):
+    def __init__(self, api_key: str, model: str, timeout_detik: float, thinking_level: str = "low"):
         from google import genai
         from google.genai import types
 
         self._types = types
         self._model = model
+        self._thinking = (
+            types.ThinkingConfig(thinking_level=thinking_level.upper()) if thinking_level else None
+        )
         self._client = genai.Client(
             api_key=api_key,
-            http_options=types.HttpOptions(timeout=int(timeout_detik * 1000)),  # milidetik
+            http_options=types.HttpOptions(
+                timeout=int(timeout_detik * 1000),  # milidetik
+                # Retry bawaan SDK dimatikan: SDK juga mengulang 429 (kuota habis) dengan jeda,
+                # padahal kita ingin langsung jatuh ke template. Coba ulang diatur di buat_draf().
+                retry_options=types.HttpRetryOptions(attempts=1),
+            ),
         )
 
     def generate(self, system_instruction: str, prompt: str) -> str:
@@ -55,7 +63,10 @@ class GoogleGeminiClient:
                 config=self._types.GenerateContentConfig(
                     system_instruction=system_instruction,
                     temperature=0.4,
-                    max_output_tokens=300,
+                    # Token "thinking" ikut dihitung di batas ini, jadi beri ruang lebih.
+                    # Panjang draf tetap dibatasi validator (maks 500 karakter).
+                    max_output_tokens=1024,
+                    thinking_config=self._thinking,
                 ),
             )
         except httpx.TimeoutException as e:
@@ -78,7 +89,10 @@ def build_generator(settings: Settings) -> TextGenerator | None:
     if not settings.gemini_api_key:
         return None
     return GoogleGeminiClient(
-        settings.gemini_api_key, settings.gemini_model, settings.gemini_timeout_detik
+        settings.gemini_api_key,
+        settings.gemini_model,
+        settings.gemini_timeout_detik,
+        settings.gemini_thinking_level,
     )
 
 

@@ -11,9 +11,11 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-METRIK = ["precision_1", "recall_1", "f1_1", "f1_macro", "pr_auc", "roc_auc"]
+# f1_weighted: saran advisor (F1 rata-rata berbobot sesuai proporsi kelas).
+METRIK = ["precision_1", "recall_1", "f1_1", "f1_macro", "f1_weighted", "pr_auc", "roc_auc"]
 SCORING_SKLEARN = {
     "f1_macro": "f1_macro",
+    "f1_weighted": "f1_weighted",
     "f1_1": "f1",
     "recall_1": "recall",
     "precision_1": "precision",
@@ -30,6 +32,7 @@ def hitung_metrik(y, proba, ambang: float = 0.5) -> dict:
         "recall_1": recall_score(y, pred, zero_division=0),
         "f1_1": f1_score(y, pred, zero_division=0),
         "f1_macro": f1_score(y, pred, average="macro", zero_division=0),
+        "f1_weighted": f1_score(y, pred, average="weighted", zero_division=0),
         "pr_auc": average_precision_score(y, proba) if len(set(y)) > 1 else np.nan,
         "roc_auc": roc_auc_score(y, proba) if len(set(y)) > 1 else np.nan,
     }

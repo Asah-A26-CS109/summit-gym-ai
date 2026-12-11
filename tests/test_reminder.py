@@ -196,3 +196,16 @@ def test_endpoint_input_salah_422(client, ubah):
 def test_endpoint_reminder_tanpa_key_401(client):
     r = client.post("/api/v1/generate-reminder", json=BODY)
     assert r.status_code == 401
+
+
+def test_konfigurasi_klien_gemini_valid_tanpa_jaringan():
+    """Klien asli bisa dibuat dan konfigurasinya diterima SDK (tidak ada request ke Gemini)."""
+    from app.services.gemini import GoogleGeminiClient
+
+    k = GoogleGeminiClient("kunci-palsu", "gemini-3.5-flash-lite", 8.0, "low")
+    assert k._thinking.thinking_level.value == "LOW"
+    cfg = k._types.GenerateContentConfig(
+        system_instruction="x", temperature=0.4, max_output_tokens=1024, thinking_config=k._thinking
+    )
+    assert cfg.thinking_config.thinking_level.value == "LOW"
+    assert GoogleGeminiClient("kunci-palsu", "gemini-2.5-flash", 8.0, "")._thinking is None

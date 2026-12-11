@@ -15,10 +15,14 @@ KOLOM_STRING = {"no_telp", "nomor_kartu", "nomor_loker", "kode_transaksi"}
 
 
 def cari_file(data_dir: Path, nama: str) -> Path:
+    """Cari file tabel: {nama}_clean.csv, {nama}_clean_v2.csv (atau versi lain), _raw.csv, .csv."""
     for akhiran in ("_clean.csv", "_raw.csv", ".csv"):
         p = data_dir / f"{nama}{akhiran}"
         if p.exists():
             return p
+    versi = sorted(data_dir.glob(f"{nama}_clean_v*.csv"))
+    if versi:
+        return versi[-1]  # versi terbaru
     raise FileNotFoundError(f"File tabel '{nama}' tidak ditemukan di {data_dir}")
 
 

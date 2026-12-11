@@ -5,6 +5,12 @@ dan per member saat serving (tanggal_acuan = hari ini). Karena fungsinya sama,
 fitur di kedua jalur dijamin identik (dicek oleh tests/test_pipeline.py).
 
 Aturan anti-kebocoran: hanya kunjungan dengan tanggal < tanggal_acuan yang dipakai.
+
+Fitur tren membandingkan frekuensi kunjungan 10 hari terakhir dengan 10 hari sebelumnya.
+Pada titik H-7, kedua jendela (20 hari) tetap berada di dalam periode aktif, sehingga tidak
+tercampur jeda antarperiode (hari tanpa membership aktif = pasti tanpa kunjungan).
+Frekuensi dihitung per hari keanggotaan (hari sejak tanggal_daftar), supaya periode pertama
+tidak terlihat "naik" hanya karena jendela lamanya mencakup hari sebelum mendaftar.
 """
 
 from collections.abc import Iterable
@@ -19,6 +25,8 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 HARI_SEBELUM_JATUH_TEMPO = 7  # titik prediksi H-7
 JENDELA_FREKUENSI = 30  # frekuensi kunjungan 30 hari terakhir
 JENDELA_RIWAYAT = 60  # riwayat kunjungan yang dikirim Express / dipakai untuk recency
+JENDELA_TREN = 10  # dua jendela 10 hari: [acuan-10, acuan) vs [acuan-20, acuan-10)
+MIN_HARI_TREN = 5  # jendela lama dengan hari keanggotaan < 5 dianggap tidak cukup -> tren 0
 
 FITUR_NUMERIK = [
     "kunjungan_30h",
@@ -26,10 +34,26 @@ FITUR_NUMERIK = [
     "belum_pernah_kunjungan",
     "lama_member_hari",
     "jumlah_perpanjangan",
+    "frekuensi_10h_terakhir",
+    "tren_kunjungan",
 ]
+FITUR_TREN = ["frekuensi_10h_terakhir", "tren_kunjungan"]
 FITUR_KATEGORI = ["nama_paket"]
 SEMUA_FITUR = FITUR_NUMERIK + FITUR_KATEGORI
 PAKET_DIKENAL = ["Gym", "Gym+Treadmill"]
+
+
+def _frekuensi_mingguan(kunjungan, awal, akhir, tanggal_daftar) -> tuple[float, int]:
+    """Kunjungan per 7 hari di [awal, akhir), dihitung hanya atas hari sejak tanggal_daftar.
+
+    Mengembalikan (frekuensi, jumlah_hari_keanggotaan_di_jendela).
+    """
+    mulai = max(awal, tanggal_daftar)
+    hari = max(0, (akhir - mulai).days)
+    if hari == 0:
+        return 0.0, 0
+    n = sum(1 for t in kunjungan if mulai <= t < akhir)
+    return n * 7 / hari, hari
 
 
 def build_features(
@@ -44,6 +68,9 @@ def build_features(
     - Kunjungan pada/setelah tanggal_acuan diabaikan.
     - Recency dibatasi JENDELA_RIWAYAT hari; tidak ada kunjungan dalam jendela itu
       -> hari_sejak = JENDELA_RIWAYAT dan belum_pernah_kunjungan = 1.
+    - frekuensi_10h_terakhir: kunjungan per minggu di 10 hari terakhir.
+    - tren_kunjungan: frekuensi 10 hari terakhir dikurangi frekuensi 10 hari sebelumnya
+      (negatif = makin jarang datang). Bernilai 0 jika jendela lama < MIN_HARI_TREN hari keanggotaan.
     """
     batas_bawah = pd.Timestamp(tanggal_acuan) - pd.Timedelta(days=JENDELA_RIWAYAT)
     acuan = pd.Timestamp(tanggal_acuan)
@@ -60,12 +87,22 @@ def build_features(
         hari_sejak = JENDELA_RIWAYAT
         belum_pernah = 1
 
+    daftar = pd.Timestamp(tanggal_daftar)
+    tengah = acuan - pd.Timedelta(days=JENDELA_TREN)
+    frek_akhir, _ = _frekuensi_mingguan(kunjungan, tengah, acuan, daftar)
+    frek_awal, hari_awal = _frekuensi_mingguan(
+        kunjungan, tengah - pd.Timedelta(days=JENDELA_TREN), tengah, daftar
+    )
+    tren = frek_akhir - frek_awal if hari_awal >= MIN_HARI_TREN else 0.0
+
     return {
         "kunjungan_30h": int(kunjungan_30h),
         "hari_sejak_kunjungan_terakhir": int(hari_sejak),
         "belum_pernah_kunjungan": int(belum_pernah),
-        "lama_member_hari": int((acuan - pd.Timestamp(tanggal_daftar)).days),
+        "lama_member_hari": int((acuan - daftar).days),
         "jumlah_perpanjangan": int(jumlah_perpanjangan),
+        "frekuensi_10h_terakhir": round(frek_akhir, 3),
+        "tren_kunjungan": round(tren, 3),
         "nama_paket": nama_paket,
     }
 

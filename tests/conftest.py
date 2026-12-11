@@ -32,8 +32,15 @@ def client():
     app.dependency_overrides.clear()
 
 
+def _ada_data() -> bool:
+    from pipeline.load import cari_file
+
+    try:
+        cari_file(DATA_DIR, "riwayat_membership")
+        return True
+    except FileNotFoundError:
+        return False
+
+
 def perlu_data():
-    return pytest.mark.skipif(
-        not (DATA_DIR / "riwayat_membership_clean.csv").exists(),
-        reason="CSV belum disalin ke data/raw",
-    )
+    return pytest.mark.skipif(not _ada_data(), reason="CSV belum disalin ke data/raw")
