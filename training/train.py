@@ -30,7 +30,7 @@ from sklearn.pipeline import Pipeline
 
 from app.services.model import AMBANG_DEFAULT, label_dari_skor
 from pipeline.checks import cek_data
-from pipeline.features import FITUR_NUMERIK, SEMUA_FITUR
+from pipeline.features import FITUR_NUMERIK, FITUR_TREN, SEMUA_FITUR
 from pipeline.label import build_dataset, tanggal_akhir_data
 from pipeline.load import load_tables
 from training.evaluate import (
@@ -143,6 +143,16 @@ def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
         m = buat_model(nama, fitur_numerik=fitur_ablation).set_params(**param_terbaik[nama])
         hasil_ablation[nama] = evaluasi_cv(m, X_latih, y_latih, g_latih, cv)
 
+    # 3a) Ablation: tanpa fitur tren -> seberapa besar sumbangan fitur tren
+    fitur_tanpa_tren = [f for f in FITUR_NUMERIK if f not in FITUR_TREN]
+    hasil_tanpa_tren = {}
+    for nama in nama_model:
+        if nama in BASELINE:
+            continue
+        logger.info("Tanpa tren %s ...", nama)
+        m = buat_model(nama, fitur_numerik=fitur_tanpa_tren).set_params(**param_terbaik[nama])
+        hasil_tanpa_tren[nama] = evaluasi_cv(m, X_latih, y_latih, g_latih, cv)
+
     # 3b) Hanya periode pertama (jumlah_perpanjangan == 0), semua fitur.
     # Di data dummy, periode ke-2 selalu berlabel 1 dan jendela 30 hari periode pertama
     # mencakup hari sebelum daftar, sehingga kunjungan_30h ikut menjadi proksi "periode ke berapa".
@@ -150,8 +160,6 @@ def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
     pertama = (X_latih["jumlah_perpanjangan"] == 0).to_numpy()
     hasil_pertama = {}
     for nama in nama_model:
-        if nama == "baseline_aturan":
-            continue
         logger.info("Periode pertama %s ...", nama)
         hasil_pertama[nama] = evaluasi_cv(
             model_final[nama], X_latih[pertama], y_latih[pertama], g_latih[pertama], cv
@@ -196,27 +204,30 @@ def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
     (model_dir / "model_meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
 
     # 7) Laporan
-    tulis_laporan(report_dir, meta, hasil_cv, hasil_acak, hasil_ablation, hasil_pertama,
-                  hasil_uji, param_terbaik, len(y), float(y.mean()), periode, X)
+    tulis_laporan(report_dir, meta, hasil_cv, hasil_acak, hasil_ablation, hasil_tanpa_tren,
+                  hasil_pertama, hasil_uji, param_terbaik, len(y), float(y.mean()), periode, X)
     return meta
 
 
-def tulis_laporan(report_dir: Path, meta, hasil_cv, hasil_acak, hasil_ablation, hasil_pertama,
-                  hasil_uji, param_terbaik, n, prevalensi, periode, X):
+def tulis_laporan(report_dir: Path, meta, hasil_cv, hasil_acak, hasil_ablation, hasil_tanpa_tren,
+                  hasil_pertama, hasil_uji, param_terbaik, n, prevalensi, periode, X):
     report_dir.mkdir(parents=True, exist_ok=True)
     df_cv, df_acak, df_abl, df_pertama, df_uji = (
         tabel_cv(hasil_cv), tabel_cv(hasil_acak), tabel_cv(hasil_ablation),
         tabel_cv(hasil_pertama), tabel_uji(hasil_uji),
     )
+    df_tren = tabel_cv(hasil_tanpa_tren)
     gabung = pd.concat(
         [df_cv.assign(bagian="cv_latih"), df_acak.assign(bagian="cv_label_acak"),
-         df_abl.assign(bagian="cv_ablation"), df_pertama.assign(bagian="cv_periode_pertama"),
+         df_abl.assign(bagian="cv_ablation"), df_tren.assign(bagian="cv_tanpa_tren"),
+         df_pertama.assign(bagian="cv_periode_pertama"),
          df_uji.astype(str).assign(bagian="uji_20persen")],
         ignore_index=True,
     )
     rata_fitur = (
         X.assign(label=periode["label"].to_numpy(), periode_ke=periode["jumlah_perpanjangan"].to_numpy() + 1)
-        .groupby(["periode_ke", "label"])[["kunjungan_30h", "hari_sejak_kunjungan_terakhir", "lama_member_hari"]]
+        .groupby(["periode_ke", "label"])[["kunjungan_30h", "hari_sejak_kunjungan_terakhir", "frekuensi_10h_terakhir",
+                                          "tren_kunjungan", "lama_member_hari"]]
         .mean().round(2).reset_index()
     )
     gabung[["bagian"] + [c for c in gabung.columns if c != "bagian"]].to_csv(
@@ -245,15 +256,20 @@ def tulis_laporan(report_dir: Path, meta, hasil_cv, hasil_acak, hasil_ablation, 
 {ke_markdown(df_acak)}
 
 ## 4. Ablation: tanpa {', '.join(FITUR_ARTEFAK)}
-Jika performa turun ke level baseline, berarti sinyal hanya berasal dari artefak data
-(perpanjangan maksimal 1 kali di data dummy).
+Jika performa turun ke level baseline, berarti sinyal hanya berasal dari riwayat perpanjangan,
+bukan dari perilaku kunjungan.
 
 {ke_markdown(df_abl)}
 
+## 4b. Tanpa fitur tren ({', '.join(FITUR_TREN)})
+Bandingkan dengan bagian 1. Selisihnya adalah sumbangan fitur tren kunjungan.
+
+{ke_markdown(df_tren)}
+
 ## 5. Hanya periode pertama (semua fitur) — uji penentu sinyal perilaku
-Periode ke-2 selalu berlabel 1, dan jendela 30 hari periode pertama mencakup hari sebelum
-mendaftar, sehingga `kunjungan_30h` ikut membedakan periode ke-1 dan ke-2. Jika di subset ini
-ROC-AUC ≈ 0,5, berarti perilaku kunjungan tidak membawa sinyal sama sekali.
+Di periode pertama semua member punya riwayat yang sama (belum pernah memperpanjang), jadi
+pembeda yang tersisa hanya perilaku kunjungan. Jika di subset ini ROC-AUC ≈ 0,5, berarti
+perilaku kunjungan tidak membawa sinyal.
 
 {ke_markdown(df_pertama)}
 

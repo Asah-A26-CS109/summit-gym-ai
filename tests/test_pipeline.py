@@ -115,7 +115,7 @@ def test_preprocessor_jalan_dan_paket_baru_aman():
     pre = build_preprocessor().fit(X)
     X_baru = X.copy()
     X_baru.loc[0, "nama_paket"] = "Paket Baru"
-    assert pre.transform(X_baru).shape == (2, 7)
+    assert pre.transform(X_baru).shape == (2, 9)  # 7 numerik + 2 one-hot paket
 
 
 # ---------- cek data ----------
@@ -208,3 +208,58 @@ def test_fitur_training_sama_dengan_api(client):
         r = client.post("/api/v1/predict-renewal-risk", json=body, headers=HEADER)
         assert r.status_code == 200, r.json()
         assert r.json()["data"]["hasil"][0]["fitur"] == X.iloc[i].to_dict()
+
+
+def test_cari_file_mengenali_versi_clean(tmp_path):
+    """File dari tim DS bisa bernama {tabel}_clean_v2.csv; ambil versi terbaru."""
+    from pipeline.load import cari_file
+
+    (tmp_path / "paket_clean_v2.csv").write_text("x\n")
+    (tmp_path / "paket_clean_v3.csv").write_text("x\n")
+    assert cari_file(tmp_path, "paket").name == "paket_clean_v3.csv"
+    (tmp_path / "paket_clean.csv").write_text("x\n")
+    assert cari_file(tmp_path, "paket").name == "paket_clean.csv"
+
+
+# ---------- fitur tren ----------
+
+def _hari(*hari_feb):
+    return [date(2026, 2, h) for h in hari_feb]
+
+
+def test_tren_turun():
+    # acuan 1 Mar: jendela lama [9 Feb, 19 Feb), jendela baru [19 Feb, 1 Mar)
+    f = build_features(date(2026, 3, 1), date(2025, 1, 1), "Gym", 3,
+                       _hari(9, 11, 13, 15, 17) + _hari(20, 25))
+    assert f["frekuensi_10h_terakhir"] == 1.4  # 2 kunjungan / 10 hari * 7
+    assert f["tren_kunjungan"] == -2.1  # 1,4 - 3,5
+
+
+def test_tren_mengabaikan_jeda_sebelum_jendela():
+    # kunjungan sebelum 9 Feb tidak memengaruhi tren
+    a = build_features(date(2026, 3, 1), date(2025, 1, 1), "Gym", 3, _hari(10, 20))
+    b = build_features(date(2026, 3, 1), date(2025, 1, 1), "Gym", 3, _hari(1, 3, 5, 10, 20))
+    assert a["tren_kunjungan"] == b["tren_kunjungan"] == 0.0
+
+
+def test_tren_dihitung_per_hari_keanggotaan():
+    # daftar 14 Feb -> jendela lama hanya 5 hari keanggotaan (14-18 Feb)
+    f = build_features(date(2026, 3, 1), date(2026, 2, 14), "Gym", 0,
+                       _hari(14, 16, 18) + _hari(20, 25))
+    assert f["tren_kunjungan"] == -2.8  # 1,4 - (3 / 5 * 7)
+
+
+def test_tren_nol_jika_jendela_lama_terlalu_pendek():
+    # daftar 15 Feb -> jendela lama hanya 4 hari keanggotaan (< MIN_HARI_TREN)
+    f = build_features(date(2026, 3, 1), date(2026, 2, 15), "Gym", 0, _hari(15, 16, 20))
+    assert f["tren_kunjungan"] == 0.0
+    assert f["frekuensi_10h_terakhir"] == 0.7  # hanya 20 Feb di 10 hari terakhir
+    # daftar pada hari acuan -> belum ada hari keanggotaan
+    f0 = build_features(date(2026, 3, 1), date(2026, 3, 1), "Gym", 0, [])
+    assert f0["frekuensi_10h_terakhir"] == 0.0 and f0["tren_kunjungan"] == 0.0
+
+
+def test_tren_mengabaikan_kunjungan_hari_acuan():
+    a = build_features(date(2026, 3, 1), date(2025, 1, 1), "Gym", 3, _hari(20))
+    b = build_features(date(2026, 3, 1), date(2025, 1, 1), "Gym", 3, _hari(20) + [date(2026, 3, 1)])
+    assert a == b

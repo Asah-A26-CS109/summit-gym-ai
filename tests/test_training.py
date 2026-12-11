@@ -33,11 +33,12 @@ def test_metrik_sempurna_dan_acak():
 
 
 def test_baseline_aturan():
-    X = pd.DataFrame({"jumlah_perpanjangan": [0, 0, 0, 1, 2]})
-    y = np.array([1, 0, 0, 1, 1])
+    X = pd.DataFrame({"kunjungan_30h": [0, 1, 5, 5, 12]})
+    y = np.array([1, 1, 0, 1, 0])
     b = BaselineAturan().fit(X, y)
-    p = b.predict_proba(X)[:, 1]
-    assert np.allclose(p, [1 / 3, 1 / 3, 1 / 3, 1, 1])
+    assert np.allclose(b.predict_proba(X)[:, 1], [1, 1, 0.5, 0.5, 0])
+    # kelompok yang tidak ada di data latih -> proporsi keseluruhan
+    assert np.allclose(b.predict_proba(pd.DataFrame({"kunjungan_30h": [25]}))[:, 1], [0.6])
 
 
 def test_simpan_dan_muat_model(tmp_path):
@@ -58,3 +59,31 @@ def test_label_dari_skor():
     assert [label_dari_skor(s, ambang) for s in [0.1, 0.4, 0.69, 0.7, 1.0]] == [
         "Rendah", "Sedang", "Sedang", "Tinggi", "Tinggi"
     ]
+
+
+def test_model_lama_tanpa_fitur_tren_tetap_bisa_dipakai(tmp_path):
+    """Model yang dilatih sebelum fitur tren ada tetap dimuat sesuai daftar fitur di meta."""
+    from sklearn.compose import ColumnTransformer
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import OneHotEncoder, StandardScaler
+
+    X, y = data_sintetis()
+    lama = ["kunjungan_30h", "hari_sejak_kunjungan_terakhir", "belum_pernah_kunjungan",
+            "lama_member_hari", "jumlah_perpanjangan", "nama_paket"]
+    pre = ColumnTransformer([("n", StandardScaler(), lama[:-1]), ("k", OneHotEncoder(), ["nama_paket"])])
+    m = Pipeline([("pre", pre), ("clf", LogisticRegression())]).fit(X[lama], y)
+    simpan_model("logistic_regression", m, tmp_path)
+    (tmp_path / "model_meta.json").write_text(json.dumps({"version": "lama", "jenis": "sklearn", "fitur": lama}))
+    svc = load_model_service(tmp_path)
+    assert svc.termuat and svc.fitur == lama
+    assert np.allclose(svc.skor(X.head(3).to_dict("records")), m.predict_proba(X[lama].head(3))[:, 1])
+
+
+def test_meta_dengan_fitur_tak_dikenal_jatuh_ke_dummy(tmp_path):
+    X, y = data_sintetis()
+    simpan_model("logistic_regression", buat_model("logistic_regression").fit(X, y), tmp_path)
+    (tmp_path / "model_meta.json").write_text(
+        json.dumps({"version": "x", "jenis": "sklearn", "fitur": SEMUA_FITUR + ["fitur_hilang"]})
+    )
+    assert load_model_service(tmp_path).version == "dummy-0"

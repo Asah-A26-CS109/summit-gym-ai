@@ -14,22 +14,30 @@ SEED = 42
 
 
 class BaselineAturan(BaseEstimator, ClassifierMixin):
-    """Aturan sederhana: jumlah_perpanjangan >= 1 -> tidak memperpanjang.
+    """Aturan satu fitur: skor = proporsi label 1 di data latih untuk kelompok kunjungan_30h yang sama.
 
-    Untuk periode pertama, skornya = proporsi label 1 periode pertama di data latih.
-    Dipakai untuk memperlihatkan artefak data dummy (perpanjangan maksimal 1 kali).
+    Ini setara dengan aturan admin "member yang jarang datang berisiko tidak memperpanjang".
+    Model lain baru berarti jika lebih baik dari aturan ini.
+    Kelompok yang tidak ada di data latih memakai proporsi label 1 keseluruhan.
     Menerima DataFrame mentah (tanpa preprocessor).
     """
 
+    BATAS_KELOMPOK = (0, 2, 4, 6, 8, 10, 12, 15, 20)
+
+    def _kelompok(self, X):
+        nilai = X["kunjungan_30h"].fillna(0).to_numpy()
+        return np.searchsorted(self.BATAS_KELOMPOK, nilai, side="right")
+
     def fit(self, X, y):
         y = np.asarray(y)
-        pertama = (X["jumlah_perpanjangan"] == 0).to_numpy()
+        k = self._kelompok(X)
         self.classes_ = np.array([0, 1])
-        self.p_pertama_ = float(y[pertama].mean()) if pertama.any() else float(y.mean())
+        self.p_umum_ = float(y.mean())
+        self.p_kelompok_ = {int(g): float(y[k == g].mean()) for g in np.unique(k)}
         return self
 
     def predict_proba(self, X):
-        p = np.where(X["jumlah_perpanjangan"].to_numpy() >= 1, 1.0, self.p_pertama_)
+        p = np.array([self.p_kelompok_.get(int(g), self.p_umum_) for g in self._kelompok(X)])
         return np.column_stack([1 - p, p])
 
     def predict(self, X):

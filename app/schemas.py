@@ -83,6 +83,10 @@ class FiturMember(BaseModel):
     belum_pernah_kunjungan: int
     lama_member_hari: int
     jumlah_perpanjangan: int
+    frekuensi_10h_terakhir: float = Field(description="Kunjungan per minggu, 10 hari terakhir")
+    tren_kunjungan: float = Field(
+        description="Frekuensi 10 hari terakhir dikurangi 10 hari sebelumnya (negatif = makin jarang)"
+    )
     nama_paket: str
 
 

@@ -51,9 +51,12 @@ class ModelService:
     ambang: dict = field(default_factory=lambda: dict(AMBANG_DEFAULT))
     termuat: bool = False
     preprocessor: object | None = None
+    fitur: list[str] = field(default_factory=lambda: list(SEMUA_FITUR))
 
     def skor(self, fitur: list[dict]) -> list[float]:
-        X = pd.DataFrame(fitur)[SEMUA_FITUR]
+        # Pakai daftar fitur saat model dilatih (model_meta.json), supaya model lama
+        # tetap jalan walau pipeline sudah menambah fitur baru.
+        X = pd.DataFrame(fitur)[self.fitur]
         if self.preprocessor is not None:  # model keras
             Xt = self.preprocessor.transform(X)
             proba = np.asarray(self.model.predict(Xt, verbose=0)).reshape(-1)
@@ -73,15 +76,20 @@ def load_model_service(model_dir: Path) -> ModelService:
 
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
     ambang = meta.get("ambang", AMBANG_DEFAULT)
+    kolom = list(meta.get("fitur", SEMUA_FITUR))
+    kurang = [k for k in kolom if k not in SEMUA_FITUR]
+    if kurang:
+        logger.error("Model butuh fitur yang tidak dihitung pipeline: %s, memakai model dummy", kurang)
+        return ModelService(model=DummyModel(), version="dummy-0")
     try:
         if meta["jenis"] == "keras":
             import tensorflow as tf  # impor lambat: hanya jika model terpilih NN
 
             model = tf.keras.models.load_model(Path(model_dir) / "model.keras")
             pre = joblib.load(Path(model_dir) / "preprocessor.pkl")
-            return ModelService(model, meta["version"], ambang, True, pre)
+            return ModelService(model, meta["version"], ambang, True, pre, kolom)
         model = joblib.load(Path(model_dir) / "model.pkl")
-        return ModelService(model, meta["version"], ambang, True)
+        return ModelService(model, meta["version"], ambang, True, fitur=kolom)
     except Exception:
         logger.exception("Gagal memuat model, memakai model dummy")
         return ModelService(model=DummyModel(), version="dummy-0")

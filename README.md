@@ -38,7 +38,7 @@ Semua definisi ini sementara dan belum final (lihat pertanyaan untuk advisor).
 
 ## Fitur
 
-Lima fitur utama, ditambah satu flag:
+Tujuh fitur utama, ditambah satu flag:
 
 | Fitur | Arti |
 |---|---|
@@ -47,9 +47,13 @@ Lima fitur utama, ditambah satu flag:
 | `belum_pernah_kunjungan` | flag 1 jika tidak ada kunjungan dalam jendela 60 hari |
 | `lama_member_hari` | `tanggal_acuan - tanggal_daftar` |
 | `jumlah_perpanjangan` | jumlah periode sebelum periode yang diprediksi |
+| `frekuensi_10h_terakhir` | kunjungan per minggu di 10 hari terakhir |
+| `tren_kunjungan` | frekuensi 10 hari terakhir dikurangi 10 hari sebelumnya; negatif berarti makin jarang datang. Dihitung per hari keanggotaan; 0 jika jendela lama kurang dari 5 hari keanggotaan |
 | `nama_paket` | Gym / Gym+Treadmill (one-hot, `handle_unknown="ignore"`) |
 
-- Jendela: 30 hari untuk frekuensi, 60 hari untuk riwayat kunjungan (recency). Express mengirim kunjungan 60 hari terakhir.
+- Jendela: 30 hari untuk frekuensi, 60 hari untuk riwayat kunjungan (recency), 2 × 10 hari untuk tren. Express mengirim kunjungan 60 hari terakhir.
+- Jendela tren 2 × 10 hari dipilih supaya di titik H-7 keduanya tetap di dalam periode aktif, tidak tercampur jeda antarperiode.
+- Model menyimpan daftar fiturnya di `model_meta.json`; layanan memilih kolom sesuai daftar itu, sehingga model lama (tanpa fitur tren) tetap bisa dimuat.
 - Semua fitur dihitung oleh satu fungsi `build_features()` di `pipeline/features.py`, dipakai oleh training dan serving, supaya tidak ada training-serving skew.
 - Kunjungan pada atau setelah tanggal acuan diabaikan (anti-kebocoran).
 - Preprocessing: `SimpleImputer` lalu `StandardScaler` untuk numerik, `OneHotEncoder` untuk paket, dalam satu `sklearn.Pipeline`.
@@ -73,7 +77,7 @@ Aturan umum:
   "message": "Layanan AI berjalan",
   "data": {
     "status": "ok",
-    "model_version": "random_forest-20261203",
+    "model_version": "random_forest-20261211",
     "model_termuat": true,
     "gemini_terkonfigurasi": false
   }
@@ -109,7 +113,7 @@ Response (nilai skor di bawah hanya contoh bentuk):
   "success": "true",
   "message": "Prediksi berhasil",
   "data": {
-    "model_version": "random_forest-20261203",
+    "model_version": "random_forest-20261211",
     "tanggal_acuan": "2026-11-24",
     "hasil": [
       {
@@ -122,6 +126,8 @@ Response (nilai skor di bawah hanya contoh bentuk):
           "belum_pernah_kunjungan": 0,
           "lama_member_hari": 84,
           "jumlah_perpanjangan": 2,
+          "frekuensi_10h_terakhir": 0.7,
+          "tren_kunjungan": -1.4,
           "nama_paket": "Gym+Treadmill"
         }
       }
@@ -211,7 +217,7 @@ Atau dependensi training (serving + TensorFlow + imbalanced-learn):
 pip install -r requirements-train.txt
 ```
 
-Salin file `*_clean.csv` dari https://github.com/Asah-A26-CS109/summit-gym-ds ke `data/raw/` (folder ini masuk `.gitignore`). Hanya training dan tes pipeline yang butuh data; menjalankan API tidak.
+Salin file `*_clean_v2.csv` dari https://github.com/Asah-A26-CS109/summit-gym-ds ke `data/raw/` (folder ini masuk `.gitignore`). Jangan campur dengan file `*_clean.csv` versi lama di folder yang sama, karena `_clean.csv` dibaca lebih dulu. Hanya training dan tes pipeline yang butuh data; menjalankan API tidak.
 
 Salin contoh konfigurasi, lalu isi `AI_SERVICE_API_KEY` (dan `GEMINI_API_KEY` jika mau memakai Gemini asli):
 
@@ -266,36 +272,34 @@ Status: **belum di-deploy.**
 
 ## Hasil sementara
 
-Sumber: `reports/comparison.md` (dilatih 2026-12-03, seed 42, hash data `3351a46704ef30ca`). Data dummy: 1.301 periode berlabel (latih 1.035, uji 266, dipisah per member), proporsi label 1 sebesar 0,699. Karena kelas positif adalah mayoritas, baseline mayoritas sudah memberi F1 kelas 1 sekitar 0,82, jadi metrik yang dipakai adalah F1 macro, PR-AUC (baseline = 0,699), dan ROC-AUC (baseline = 0,5).
+Sumber: `reports/comparison.md` (dilatih 2026-12-11, seed 42, data V2 `*_clean_v2.csv`, hash `e20957210fceea82`). Data dummy: 2.902 periode berlabel (latih 2.320, uji 582, dipisah per member), proporsi label 1 (tidak memperpanjang) 0,346. Kelas positif adalah minoritas, jadi metrik yang dipakai: F1 macro (pemilihan model), F1 weighted (saran advisor), PR-AUC (baseline = 0,346), dan ROC-AUC (baseline = 0,5).
 
 Cross-validation 5-fold di data latih (`StratifiedGroupKFold` per member), rata-rata:
 
 | Model | F1 macro | PR-AUC | ROC-AUC |
 |---|---|---|---|
-| baseline_mayoritas | 0,413 | 0,703 | 0,500 |
-| baseline_aturan (`jumlah_perpanjangan >= 1` berarti tidak memperpanjang) | 0,413 | 0,822 | 0,700 |
-| logistic_regression | 0,577 | 0,875 | 0,705 |
-| random_forest | 0,614 | 0,873 | 0,695 |
-| neural_network | 0,577 | 0,877 | 0,704 |
-| **random_forest, data uji 20% (dievaluasi sekali)** | 0,597 | 0,880 | 0,724 |
+| baseline_mayoritas | 0,396 | 0,344 | 0,500 |
+| baseline_aturan (tingkat churn per jumlah kunjungan 30 hari) | 0,679 | 0,604 | 0,762 |
+| logistic_regression | 0,681 | 0,644 | 0,769 |
+| logistic_regression_smote | 0,679 | 0,644 | 0,768 |
+| random_forest | 0,687 | 0,641 | 0,767 |
+| neural_network | 0,671 | 0,602 | 0,756 |
+| **random_forest, data uji 20% (dievaluasi sekali)** | 0,703 | 0,679 | 0,776 |
 
-Pada data uji, random forest memberi precision kelas 1 sebesar 0,847 dan recall 0,514.
+Pada data uji, random forest memberi precision kelas 1 sebesar 0,603, recall 0,660, dan F1 weighted 0,724 (CV: 0,711; baseline mayoritas 0,520).
 
-**Model terpilih: `random_forest`** (`max_depth=None`, `min_samples_leaf=5`), dipilih dari F1 macro rata-rata CV. Data uji hanya dievaluasi sekali di akhir. `models/model.pkl` adalah random forest ini (versi `random_forest-20261203`). Penanganan ketidakseimbangan kelas: `class_weight="balanced"` pada random forest, dan varian SMOTE untuk LR (hasilnya hampir sama, ada di `reports/comparison.md`).
+**Model terpilih: `random_forest`** (`max_depth=4`, `min_samples_leaf=5`), dipilih dari F1 macro rata-rata CV. Data uji hanya dievaluasi sekali di akhir. `models/model.pkl` adalah random forest ini (versi `random_forest-20261211`). Ketidakseimbangan kelas ditangani dengan `class_weight="balanced"`; varian SMOTE untuk LR hasilnya hampir sama, sesuai saran advisor bahwa oversampling belum tentu membantu.
 
 ### Temuan utama
 
-Model hanya mengalahkan baseline mayoritas karena artefak generator data, bukan karena membaca perilaku member.
+- **Ada sinyal perilaku.** Hanya periode pertama (semua member belum pernah memperpanjang): ROC-AUC 0,71-0,72 (data V1: 0,45-0,50).
+- **Tidak ada kebocoran.** Tes label diacak: ROC-AUC turun ke 0,48-0,51.
+- **Tidak bergantung pada artefak.** Tanpa `jumlah_perpanjangan` dan `lama_member_hari`, ROC-AUC tetap sekitar 0,76.
+- **Tingkat keaktifan adalah sinyal utama.** Aturan satu fitur (jumlah kunjungan 30 hari) sudah memberi ROC-AUC 0,762; model ML hanya sedikit lebih baik. Generator data menentukan peluang perpanjangan terutama dari tingkat keaktifan.
+- **Fitur tren menyumbang kecil** (ROC-AUC CV +0,006, masih dalam simpangan antar-fold). Rata-rata `tren_kunjungan` hampir sama untuk kedua label (sekitar −0,2). Penyebabnya, penurunan aktivitas di data V2 sengaja dibuat sebagai faktor risiko, bukan penentu: menurut tim DS, 911 periode mengalami penurunan 40-80% dari aktivitas normal masing-masing member, mulai H-21..H-14. Penurunan ada pada 39,2% churner dan 23,5% member yang memperpanjang, dan peluang churn naik dari 29,6% ke 46,9%. Selisih sebesar itu hanya memberi sinyal tambahan yang kecil.
+- Churn turun seiring jumlah perpanjangan: 47,6% di periode pertama, 41% di periode kedua, sampai sekitar 18% setelah 5 kali.
 
-- Di data dummy, member memperpanjang paling banyak satu kali. Akibatnya setiap periode ke-2 pasti berlabel 1 (369 dari 369). Periode ke-1: 58% berlabel 1 (932 baris).
-- `jumlah_perpanjangan` dan `lama_member_hari` menjadi proxy untuk "ini periode ke berapa".
-- `kunjungan_30h` juga menjadi proxy: jendela 30 hari periode pertama mencakup hari sebelum member mendaftar, sehingga rata-ratanya 11,7 (periode ke-1) lawan 15,2 (periode ke-2).
-- Ablation tanpa `jumlah_perpanjangan` dan `lama_member_hari` masih memberi ROC-AUC sekitar 0,67-0,70 karena `kunjungan_30h`.
-- Uji penentu, hanya periode pertama: ROC-AUC semua model sekitar 0,45-0,50 (baseline 0,5). Artinya tidak ada sinyal perilaku.
-- Tes label diacak: ROC-AUC turun ke sekitar 0,5 (0,49-0,55), jadi pipeline tidak bocor.
-- LR dan NN dengan precision 1,0 dan recall sekitar 0,40 praktis hanya menandai periode ke-2.
-
-Kesimpulan: angka di atas adalah bukti tentang data, bukan performa model. Aturan pemilihan model (F1 macro CV, test set dipakai sekali) dan pipeline sudah siap dipakai ulang saat data hasil regenerasi datang. Model sekarang tidak boleh dianggap bisa memprediksi perilaku member.
+Kesimpulan: pipeline dan model siap dipakai. Angka di atas mencerminkan aturan generator data dummy, bukan performa pada data asli.
 
 ## Draf pesan
 
@@ -320,29 +324,27 @@ Hasil `scripts/coba_reminder.py` (`reports/coba_reminder.md`): 10 member, **10/1
 
 ## Keterbatasan data dummy
 
-- Perpanjangan maksimal satu kali, sehingga periode ke-2 selalu berlabel 1 (369/369).
-- Perilaku kunjungan tidak membedakan label pada periode pertama (rata-rata kunjungan 11,71 vs 11,77, recency 1,88 vs 1,75 hari).
-- Hanya dua paket (Gym 1 bulan dan Gym+Treadmill 1 bulan), durasi periode selalu 28-31 hari.
-- Perpanjangan selalu tersambung langsung (`tanggal_akhir + 1`), tidak ada yang terlambat atau kembali setelah berbulan-bulan, sehingga batas 7 hari belum bermakna.
-- Transaksi membership semuanya `Lunas` dan bertanggal sama dengan `tanggal_mulai`; status dan metode bayar belum informatif.
-- Jendela 30 hari periode pertama mencampur hari sebelum member mendaftar.
-- Hanya 1.000 member dan 1.400 periode; akhir data 22 Nov 2026, 79 periode berakhir setelah tanggal itu.
-- Fitur opsional (durasi sesi, tren kunjungan, pembelian produk) belum dikerjakan.
+Data V2 (`*_clean_v2.csv`) lolos semua pengecekan otomatis dan sesuai dengan parameter V2 tim DS: jeda perpanjangan H+1-2 70% / H+3-7 30%, reaktivasi H+8-H+58 dengan sebaran 50/35/15, kolom `jenis_periode` konsisten, ganti paket 9,6%, satu transaksi lunas per periode. Data V1 tidak dipakai lagi. Keterbatasan yang tersisa:
+
+- Penurunan aktivitas menjelang jatuh tempo hanya faktor risiko sedang (churn 46,9% bila menurun vs 29,6% bila tidak), sehingga pembeda utama tetap tingkat keaktifan sejak awal periode. Ini disengaja tim DS agar penurunan tidak otomatis berarti churn.
+- Hanya dua paket bulanan (Gym dan Gym+Treadmill), durasi periode 28-31 hari.
+- Transaksi membership semuanya lunas dan bertanggal sama dengan `tanggal_mulai`, jadi status dan metode bayar belum informatif.
+- `tren_kunjungan` untuk periode reaktivasi bisa tercampur jeda sebelum reaktivasi, karena API hanya menerima `tanggal_daftar` (211 dari 3.109 periode).
+- Akhir data 22 Nov 2026; periode yang berakhir setelah 15 Nov 2026 belum punya label.
+- Fitur opsional (durasi sesi, pembelian produk) belum dikerjakan.
 
 ## Pertanyaan untuk advisor
 
-Urut dari yang paling menghambat.
+Sudah dijawab advisor: supervised sebagai model utama (anomaly detection sebagai pembanding), F1 sebagai metrik (laporan memuat F1 macro dan weighted), model tahan imbalance seperti random forest lebih dipilih daripada oversampling, prediksi dijalankan terjadwal (batch) dan disimpan di database.
 
-1. Data sekarang hanya punya sinyal dari artefak (periode ke-2 selalu berhenti). Apakah cukup melaporkan ablation dan menunggu data baru, atau perlu langkah lain? Kalau metrik tetap dekat baseline, apakah penilaian berfokus pada proses dan kejujuran evaluasi?
-2. Fitur `kunjungan_30h` pada periode pertama tercampur hari sebelum daftar. Apakah dinormalisasi per hari aktif (kunjungan / hari aktif dalam 30 hari), dan apakah evaluasi utama sebaiknya per periode pertama saja sampai data baru datang?
-3. Model dummy sekarang memberi skor Tinggi hampir pasti untuk member periode ke-2; apakah label risiko disembunyikan di UI sampai model dilatih ulang dengan data baru?
-4. Metrik utama pemilihan model, jika kelas positif adalah mayoritas: F1 kelas 1, macro-F1, recall, atau PR-AUC?
-5. Apakah label (7 hari) dan titik prediksi (H-7) sudah tepat? Di aplikasi, admin bisa membuka halaman kapan saja. Pilihannya: prediksi hanya ditampilkan di jendela H-7 sampai H-0, atau training memakai beberapa snapshot (misalnya H-14, H-7, H-3)?
-6. Split per grup member (stratified) atau split waktu (latih sampai bulan X, uji setelahnya)?
-7. Ambang skor untuk Rendah/Sedang/Tinggi: tetap, berdasarkan kuantil, atau berdasarkan kalibrasi?
-8. Arsitektur NN yang cukup untuk data tabular kecil, dan seberapa jauh tuning pada data dummy.
-9. Apakah boleh mengirim nama member ke Gemini free tier (data bisa dipakai Google) jika nanti memakai data asli?
-10. Nada pesan dibedakan per tingkat risiko? Harga paket boleh disebut di pesan?
+Yang masih terbuka:
+
+1. Titik prediksi: training memakai H-7, sedangkan saran advisor adalah batch bulanan di tanggal cutoff (20-25). Apakah cukup memprediksi member yang jatuh tempo dalam jendela tertentu setelah cutoff, atau training perlu beberapa snapshot (H-14, H-7, H-3)?
+2. Model ML hanya sedikit lebih baik dari aturan "jumlah kunjungan 30 hari" karena data dummy dibangkitkan terutama dari tingkat keaktifan. Apakah ini cukup dilaporkan apa adanya?
+3. Split per grup member (stratified) atau split waktu (latih sampai bulan X, uji setelahnya)?
+4. Ambang skor untuk Rendah/Sedang/Tinggi: tetap, berdasarkan kuantil, atau berdasarkan kalibrasi?
+5. Apakah boleh mengirim nama member ke Gemini free tier (data bisa dipakai Google) jika nanti memakai data asli?
+6. Nada pesan dibedakan per tingkat risiko? Harga paket boleh disebut di pesan?
 
 ## Pertanyaan untuk tim FS
 
@@ -355,10 +357,9 @@ Urut dari yang paling menghambat.
 
 ## Pertanyaan untuk tim DS
 
-1. Untuk data hasil regenerasi: izinkan lebih dari satu perpanjangan, dan buat peluang perpanjangan bergantung pada tingkat keaktifan (kunjungan menurun sebelum berhenti, jeda kunjungan lebih panjang, dan sebagainya).
-2. Tambahkan variasi jeda perpanjangan (terlambat beberapa hari, kembali setelah berbulan-bulan) supaya batas 7 hari bermakna.
-3. Apakah `tanggal_akhir` memang inklusif dan `id_paket` di `kunjungan` memang kosong untuk member?
-4. Perkiraan tanggal data baru siap, dan apakah skemanya tetap sama.
+Permintaan sebelumnya (lebih dari satu perpanjangan, variasi jeda, reaktivasi, `jenis_periode`) sudah dipenuhi di data V2. Satu catatan opsional:
+
+1. Penurunan aktivitas sudah diterapkan sebagai faktor risiko (39,2% churner vs 23,5% renewer, mulai H-21..H-14, 40-80% dari aktivitas normal) dan sudah dibaca oleh fitur `tren_kunjungan`. Data V2 diterima apa adanya; tidak perlu regenerasi.
 
 ## Struktur repo
 
