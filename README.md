@@ -385,6 +385,5 @@ summit-gym-ai/
 ├── Dockerfile
 ├── .env.example
 ├── requirements.txt       # serving
-├── requirements-train.txt # training (+ TensorFlow)
-└── PLAN.md
+└── requirements-train.txt # training (+ TensorFlow)
 ```
