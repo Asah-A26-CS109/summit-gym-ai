@@ -5,7 +5,8 @@
 
 Urutan kerja:
 1. Muat data -> cek kualitas -> bentuk label dan fitur (cutoff H-7).
-2. Sisihkan 20% data uji per grup member (stratified) SEBELUM fit apa pun.
+2. Pakai split resmi tim DS (data/split/train.csv dan test.csv, per member) bila tersedia;
+   jika tidak ada, sisihkan 20% data uji per grup member (stratified). Semua SEBELUM fit apa pun.
 3. Tuning grid kecil + 5-fold StratifiedGroupKFold di data latih saja.
 4. Tes sanitas label diacak dan ablation fitur artefak.
 5. Pilih model dari metrik utama CV; data uji dievaluasi sekali di akhir.
@@ -70,6 +71,47 @@ def pisah_uji(X, y, grup, seed):
     return idx_latih, idx_uji
 
 
+def pisah_uji_resmi(periode: pd.DataFrame, split_dir: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Bagi latih/uji mengikuti file split resmi tim DS (dicocokkan lewat id_riwayat).
+
+    Gagal keras bila isi file tidak sama dengan periode berlabel di sini (jumlah baris atau label
+    berbeda), supaya model tidak diam-diam dievaluasi pada split yang lain.
+    """
+    def baca(nama: str) -> pd.DataFrame:
+        return pd.read_csv(split_dir / nama, sep=";", usecols=["id_riwayat", "label_churn"])
+
+    resmi = pd.concat(
+        [baca("train.csv").assign(uji=False), baca("test.csv").assign(uji=True)], ignore_index=True
+    )
+    if resmi["id_riwayat"].duplicated().any():
+        raise ValueError("id_riwayat ganda di file split DS")
+
+    gabung = periode[["id_riwayat", "label"]].merge(resmi, on="id_riwayat", how="outer", indicator=True)
+    if (gabung["_merge"] != "both").any():
+        n_kiri = int((gabung["_merge"] == "left_only").sum())
+        n_kanan = int((gabung["_merge"] == "right_only").sum())
+        raise ValueError(
+            f"Split DS tidak cocok dengan periode berlabel: {n_kiri} hanya di pipeline, "
+            f"{n_kanan} hanya di file split"
+        )
+    beda = int((gabung["label"] != gabung["label_churn"]).sum())
+    if beda:
+        raise ValueError(f"Label di file split DS berbeda dengan label pipeline pada {beda} periode")
+
+    ke_uji = periode["id_riwayat"].map(dict(zip(resmi["id_riwayat"], resmi["uji"]))).to_numpy(dtype=bool)
+    return np.flatnonzero(~ke_uji), np.flatnonzero(ke_uji)
+
+
+def pilih_split(periode, X, y, grup, seed, split_dir: Path | None) -> tuple[np.ndarray, np.ndarray, str]:
+    """Split resmi DS bila filenya ada; jika tidak, StratifiedGroupKFold sendiri."""
+    if split_dir is not None and (split_dir / "train.csv").exists() and (split_dir / "test.csv").exists():
+        idx_latih, idx_uji = pisah_uji_resmi(periode, split_dir)
+        return idx_latih, idx_uji, f"split resmi DS ({split_dir.as_posix()})"
+    logger.warning("File split DS tidak ditemukan di %s; memakai StratifiedGroupKFold sendiri", split_dir)
+    idx_latih, idx_uji = pisah_uji(X, y, grup, seed)
+    return idx_latih, idx_uji, f"StratifiedGroupKFold 5-fold sendiri (seed {seed})"
+
+
 def tuning(nama, model, X, y, grup, cv, scoring):
     grid = GRID_TUNING.get(nama)
     if not grid:
@@ -96,7 +138,7 @@ def simpan_model(nama, model, out_dir: Path) -> str:
 
 
 def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
-             metrik_utama: str, seed: int) -> dict:
+             metrik_utama: str, seed: int, split_dir: Path | None = None) -> dict:
     set_seed(seed)
     t = load_tables(data_dir)
     cek_data(t)
@@ -105,7 +147,8 @@ def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
     X = X[SEMUA_FITUR]
     logger.info("Periode berlabel: %d, proporsi label 1: %.3f", len(y), y.mean())
 
-    idx_latih, idx_uji = pisah_uji(X, y, grup, seed)
+    idx_latih, idx_uji, sumber_split = pilih_split(periode, X, y, grup, seed, split_dir)
+    logger.info("Pembagian latih/uji: %s (latih %d, uji %d)", sumber_split, len(idx_latih), len(idx_uji))
     X_latih, y_latih, g_latih = X.iloc[idx_latih], y[idx_latih], grup[idx_latih]
     X_uji, y_uji = X.iloc[idx_uji], y[idx_uji]
     assert not set(g_latih) & set(grup[idx_uji]), "member bocor antara latih dan uji"
@@ -215,6 +258,7 @@ def jalankan(data_dir: Path, model_dir: Path, report_dir: Path, pakai_nn: bool,
         "proporsi_label_1": float(y.mean()),
         "akhir_data": akhir.date().isoformat(),
         "hash_data": hash_data(data_dir),
+        "split": sumber_split,
         "tanggal_latih": datetime.now().isoformat(timespec="seconds"),
         "seed": seed,
         "catatan": "Dilatih pada data dummy; metrik bukan klaim performa pada data asli.",
@@ -261,6 +305,7 @@ def tulis_laporan(report_dir: Path, meta, hasil_cv, hasil_acak, hasil_ablation, 
 > Data dummy. Angka di bawah adalah bukti proses dan keterbatasan data, bukan performa model pada data asli.
 
 - Periode berlabel: **{n}** (latih {meta['n_latih']}, uji {meta['n_uji']}, dipisah per member)
+- Pembagian latih/uji: {meta['split']}
 - Proporsi label 1 (tidak memperpanjang): **{prevalensi:.3f}** -> baseline PR-AUC ≈ {prevalensi:.3f}
 - Akhir data: {meta['akhir_data']} · hash data: `{meta['hash_data']}` · seed {meta['seed']}
 - Metrik utama pemilihan: `{meta['metrik_utama']}` (rata-rata 5-fold CV di data latih)
@@ -324,11 +369,13 @@ def main(argv=None):
     ap.add_argument("--tanpa-nn", action="store_true", help="lewati Neural Network (tanpa TensorFlow)")
     ap.add_argument("--metrik-utama", default="f1_macro", choices=sorted(SCORING_SKLEARN))
     ap.add_argument("--seed", type=int, default=SEED)
+    ap.add_argument("--split-dir", type=Path, default=Path("data/split"),
+                    help="folder train.csv/test.csv dari tim DS; jika tidak ada, split dibuat sendiri")
     a = ap.parse_args(argv)
     # Peringatan kosmetik kombinasi scikit-learn 1.6 + SciPy baru (opsi solver 'iprint').
     warnings.filterwarnings("ignore", message="Unknown solver options: iprint")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    meta = jalankan(a.data_dir, a.model_dir, a.report_dir, not a.tanpa_nn, a.metrik_utama, a.seed)
+    meta = jalankan(a.data_dir, a.model_dir, a.report_dir, not a.tanpa_nn, a.metrik_utama, a.seed, a.split_dir)
     print(json.dumps({k: meta[k] for k in ["version", "model", "metrik_cv", "metrik_uji"]}, indent=2))
 
 

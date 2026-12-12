@@ -1,10 +1,10 @@
 {
-  "version": "random_forest-20261211",
+  "version": "random_forest-20261212",
   "jenis": "sklearn",
   "model": "random_forest",
   "parameter": {
     "clf__max_depth": 4,
-    "clf__min_samples_leaf": 5
+    "clf__min_samples_leaf": 20
   },
   "fitur": [
     "kunjungan_30h",
@@ -22,41 +22,42 @@
   },
   "metrik_utama": "f1_macro",
   "metrik_cv": {
-    "precision_1_mean": 0.5623882979869007,
-    "recall_1_mean": 0.6666567971334234,
-    "f1_1_mean": 0.609026250759577,
-    "f1_macro_mean": 0.6865609520948017,
-    "f1_weighted_mean": 0.7112864520438819,
-    "pr_auc_mean": 0.6405241451527989,
-    "roc_auc_mean": 0.7674827665724971,
-    "precision_1_sd": 0.03352493530603541,
-    "recall_1_sd": 0.03921861958241218,
-    "f1_1_sd": 0.022075340947729397,
-    "f1_macro_sd": 0.019191855901181935,
-    "f1_weighted_sd": 0.02263210064891824,
-    "pr_auc_sd": 0.027935047504640816,
-    "roc_auc_sd": 0.03366446414414629
+    "precision_1_mean": 0.5703879991514414,
+    "recall_1_mean": 0.6742081613154259,
+    "f1_1_mean": 0.6175456467125943,
+    "f1_macro_mean": 0.6928227603962698,
+    "f1_weighted_mean": 0.7161176107994629,
+    "pr_auc_mean": 0.6363692094527069,
+    "roc_auc_mean": 0.758613063917249,
+    "precision_1_sd": 0.019370182000932833,
+    "recall_1_sd": 0.051597482168601785,
+    "f1_1_sd": 0.03143272751941608,
+    "f1_macro_sd": 0.02247882445751286,
+    "f1_weighted_sd": 0.02148103019139493,
+    "pr_auc_sd": 0.04493212246156818,
+    "roc_auc_sd": 0.02879815634726636
   },
   "metrik_uji": {
-    "precision_1": 0.6026200873362445,
-    "recall_1": 0.6602870813397129,
-    "f1_1": 0.6301369863013698,
-    "f1_macro": 0.7034982452168006,
-    "f1_weighted": 0.7241704899970938,
-    "pr_auc": 0.6791154904218693,
-    "roc_auc": 0.7763125825775747
+    "precision_1": 0.573170731707317,
+    "recall_1": 0.7014925373134329,
+    "f1_1": 0.6308724832214765,
+    "f1_macro": 0.6994024863364766,
+    "f1_weighted": 0.7203520727809586,
+    "pr_auc": 0.6441429868770568,
+    "roc_auc": 0.7838058385322068
   },
   "sebaran_label_uji": {
-    "Rendah": 242,
-    "Sedang": 241,
-    "Tinggi": 99
+    "Rendah": 248,
+    "Sedang": 224,
+    "Tinggi": 107
   },
-  "n_latih": 2320,
-  "n_uji": 582,
+  "n_latih": 2323,
+  "n_uji": 579,
   "proporsi_label_1": 0.3459682977257064,
   "akhir_data": "2026-11-22",
   "hash_data": "e20957210fceea82",
-  "tanggal_latih": "2026-12-11T22:33:50",
+  "split": "split resmi DS (data/split)",
+  "tanggal_latih": "2026-12-12T20:45:47",
   "seed": 42,
   "catatan": "Dilatih pada data dummy; metrik bukan klaim performa pada data asli."
 }
