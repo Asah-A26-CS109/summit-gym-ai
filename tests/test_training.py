@@ -4,13 +4,14 @@ import json
 from datetime import date
 
 import numpy as np
+import pytest
 import pandas as pd
 
 from app.services.model import label_dari_skor, load_model_service
 from pipeline.features import SEMUA_FITUR, build_features
 from training.evaluate import hitung_metrik
 from training.models import BaselineAturan, buat_model
-from training.train import simpan_model
+from training.train import pilih_split, pisah_uji_resmi, simpan_model
 
 
 def data_sintetis(n=200, seed=0):
@@ -100,3 +101,42 @@ def test_isolation_forest_pembanding():
     y_acak = np.random.default_rng(1).permutation(y)
     p2 = buat_model("isolation_forest").fit(X, y_acak).predict_proba(X)[:, 1]
     assert (np.argsort(p) == np.argsort(p2)).all()
+
+
+def _periode_split(tmp_path, label_uji_test=None):
+    """Periode kecil + file split DS (separator ;) untuk tes pisah_uji_resmi."""
+    periode = pd.DataFrame({"id_riwayat": [10, 11, 12, 13, 14], "label": [0, 1, 0, 1, 0]})
+    latih = pd.DataFrame({"id_riwayat": [10, 13, 14], "label_churn": [0, 1, 0]})
+    uji = pd.DataFrame({"id_riwayat": [11, 12], "label_churn": label_uji_test or [1, 0]})
+    latih.to_csv(tmp_path / "train.csv", sep=";", index=False)
+    uji.to_csv(tmp_path / "test.csv", sep=";", index=False)
+    return periode
+
+
+def test_split_resmi_ds_diikuti(tmp_path):
+    periode = _periode_split(tmp_path)
+    idx_latih, idx_uji = pisah_uji_resmi(periode, tmp_path)
+    assert list(periode.iloc[idx_uji]["id_riwayat"]) == [11, 12]
+    assert list(periode.iloc[idx_latih]["id_riwayat"]) == [10, 13, 14]
+
+
+def test_split_resmi_ds_tolak_label_beda(tmp_path):
+    periode = _periode_split(tmp_path, label_uji_test=[0, 0])
+    with pytest.raises(ValueError, match="Label"):
+        pisah_uji_resmi(periode, tmp_path)
+
+
+def test_split_resmi_ds_tolak_baris_hilang(tmp_path):
+    periode = _periode_split(tmp_path)
+    periode = pd.concat([periode, pd.DataFrame({"id_riwayat": [99], "label": [1]})], ignore_index=True)
+    with pytest.raises(ValueError, match="tidak cocok"):
+        pisah_uji_resmi(periode, tmp_path)
+
+
+def test_tanpa_file_split_pakai_sgkf(tmp_path):
+    X, y = data_sintetis()
+    grup = np.arange(len(y)) // 2
+    periode = pd.DataFrame({"id_riwayat": range(len(y)), "label": y})
+    idx_latih, idx_uji, sumber = pilih_split(periode, X, y, grup, 42, tmp_path / "tidak-ada")
+    assert "StratifiedGroupKFold" in sumber
+    assert not set(grup[idx_latih]) & set(grup[idx_uji])

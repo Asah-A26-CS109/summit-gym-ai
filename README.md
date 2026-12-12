@@ -77,7 +77,7 @@ Aturan umum:
   "message": "Layanan AI berjalan",
   "data": {
     "status": "ok",
-    "model_version": "random_forest-20261211",
+    "model_version": "random_forest-20261212",
     "model_termuat": true,
     "gemini_terkonfigurasi": false
   }
@@ -113,7 +113,7 @@ Response (nilai skor di bawah hanya contoh bentuk):
   "success": "true",
   "message": "Prediksi berhasil",
   "data": {
-    "model_version": "random_forest-20261211",
+    "model_version": "random_forest-20261212",
     "tanggal_acuan": "2026-11-24",
     "hasil": [
       {
@@ -217,7 +217,7 @@ Atau dependensi training (serving + TensorFlow + imbalanced-learn):
 pip install -r requirements-train.txt
 ```
 
-Salin file `*_clean_v2.csv` dari https://github.com/Asah-A26-CS109/summit-gym-ds ke `data/raw/` (folder ini masuk `.gitignore`). Jangan campur dengan file `*_clean.csv` versi lama di folder yang sama, karena `_clean.csv` dibaca lebih dulu. Hanya training dan tes pipeline yang butuh data; menjalankan API tidak.
+Salin file `*_clean_v2.csv` dari https://github.com/Asah-A26-CS109/summit-gym-ds ke `data/raw/` (folder ini masuk `.gitignore`). Jangan campur dengan file `*_clean.csv` versi lama di folder yang sama, karena `_clean.csv` dibaca lebih dulu. Salin juga `train.csv` dan `test.csv` hasil split resmi tim DS (StratifiedGroupKFold 5-fold, seed 42, fold pertama sebagai uji) ke `data/split/`. Training memakai split ini dan berhenti dengan error jika id_riwayat atau labelnya tidak cocok dengan label pipeline. Jika `data/split/` kosong, training membuat split sendiri dengan metode yang sama (urutan baris berbeda, jadi hasil splitnya juga berbeda). Hanya training dan tes pipeline yang butuh data; menjalankan API tidak.
 
 Salin contoh konfigurasi, lalu isi `AI_SERVICE_API_KEY` (dan `GEMINI_API_KEY` jika mau memakai Gemini asli):
 
@@ -279,24 +279,26 @@ Langkah deploy ke Render (gratis) memakai `render.yaml`:
 
 ## Hasil sementara
 
-Sumber: `reports/comparison.md` (dilatih 2026-12-11, seed 42, data V2 `*_clean_v2.csv`, hash `e20957210fceea82`). Data dummy: 2.902 periode berlabel (latih 2.320, uji 582, dipisah per member), proporsi label 1 (tidak memperpanjang) 0,346. Kelas positif adalah minoritas, jadi metrik yang dipakai: F1 macro (pemilihan model), F1 weighted (saran advisor), PR-AUC (baseline = 0,346), dan ROC-AUC (baseline = 0,5).
+Sumber: `reports/comparison.md` (dilatih 2026-12-12, seed 42, data V2 `*_clean_v2.csv`, hash `e20957210fceea82`). Data dummy: 2.902 periode berlabel, dibagi memakai split resmi tim DS (latih 2.323, uji 579, per member, tanpa member yang tumpang tindih). Label pipeline ini identik dengan `label_churn` tim DS pada ke-2.902 periode, proporsi label 1 (tidak memperpanjang) 0,346. Kelas positif adalah minoritas, jadi metrik yang dipakai: F1 macro (pemilihan model), F1 weighted (saran advisor), PR-AUC (baseline = 0,346), dan ROC-AUC (baseline = 0,5).
 
 Cross-validation 5-fold di data latih (`StratifiedGroupKFold` per member), rata-rata:
 
 | Model | F1 macro | PR-AUC | ROC-AUC |
 |---|---|---|---|
-| baseline_mayoritas | 0,396 | 0,344 | 0,500 |
-| baseline_aturan (tingkat churn per jumlah kunjungan 30 hari) | 0,679 | 0,604 | 0,762 |
-| logistic_regression | 0,681 | 0,644 | 0,769 |
-| logistic_regression_smote | 0,679 | 0,644 | 0,768 |
-| random_forest | 0,687 | 0,641 | 0,767 |
-| neural_network | 0,671 | 0,602 | 0,756 |
-| isolation_forest (anomaly detection, pembanding, tanpa label) | 0,474 | 0,360 | 0,460 |
-| **random_forest, data uji 20% (dievaluasi sekali)** | 0,703 | 0,679 | 0,776 |
+| baseline_mayoritas | 0,395 | 0,346 | 0,500 |
+| baseline_aturan (tingkat churn per jumlah kunjungan 30 hari) | 0,681 | 0,606 | 0,756 |
+| logistic_regression | 0,685 | 0,650 | 0,767 |
+| logistic_regression_smote | 0,683 | 0,651 | 0,767 |
+| random_forest | 0,693 | 0,636 | 0,759 |
+| neural_network | 0,671 | 0,634 | 0,758 |
+| isolation_forest (anomaly detection, pembanding, tanpa label) | 0,483 | 0,369 | 0,474 |
+| **random_forest, data uji DS (dievaluasi sekali)** | 0,699 | 0,644 | 0,784 |
 
-Pada data uji, random forest memberi precision kelas 1 sebesar 0,603, recall 0,660, dan F1 weighted 0,724 (CV: 0,711; baseline mayoritas 0,520).
+Pada data uji, random forest memberi precision kelas 1 sebesar 0,573, recall 0,701, dan F1 weighted 0,720 (CV: 0,716; baseline mayoritas 0,516).
 
-**Model terpilih: `random_forest`** (`max_depth=4`, `min_samples_leaf=5`), dipilih dari F1 macro rata-rata CV. Data uji hanya dievaluasi sekali di akhir. `models/model.pkl` adalah random forest ini (versi `random_forest-20261211`). Ketidakseimbangan kelas ditangani dengan `class_weight="balanced"`; varian SMOTE untuk LR hasilnya hampir sama, sesuai saran advisor bahwa oversampling belum tentu membantu.
+Di data uji, aturan satu fitur (`baseline_aturan`) sedikit lebih tinggi dari random forest pada F1 macro (0,709 vs 0,699), sedangkan ROC-AUC-nya lebih rendah (0,778 vs 0,784). Selisih ini masih di dalam simpangan antar-fold CV (±0,02), jadi kedua model praktis setara. Ini konsisten dengan temuan bahwa tingkat keaktifan adalah sinyal utama di data dummy. Model dipilih dari CV, bukan dari data uji, supaya data uji tetap bersih.
+
+**Model terpilih: `random_forest`** (`max_depth=4`, `min_samples_leaf=20`), dipilih dari F1 macro rata-rata CV. Data uji hanya dievaluasi sekali di akhir. `models/model.pkl` adalah random forest ini (versi `random_forest-20261212`). Ketidakseimbangan kelas ditangani dengan `class_weight="balanced"`; varian SMOTE untuk LR hasilnya hampir sama, sesuai saran advisor bahwa oversampling belum tentu membantu.
 
 ### Penanganan ketidakseimbangan kelas
 
@@ -304,14 +306,14 @@ Proporsi kelas: 34,6% tidak memperpanjang vs 65,4% memperpanjang (sekitar 1 : 2)
 
 | Konfigurasi | Precision 1 | Recall 1 | F1 kelas 1 | F1 macro | F1 weighted | ROC-AUC |
 |---|---|---|---|---|---|---|
-| LR tanpa penanganan | 0,629 | 0,479 | 0,543 | 0,672 | 0,713 | 0,769 |
-| LR `class_weight="balanced"` | 0,542 | 0,714 | 0,615 | 0,680 | 0,701 | 0,769 |
-| LR SMOTE (di dalam fold latih) | 0,541 | 0,712 | 0,614 | 0,679 | 0,700 | 0,768 |
-| RF tanpa penanganan | 0,628 | 0,462 | 0,531 | 0,666 | 0,708 | 0,750 |
-| RF `class_weight="balanced"` | 0,548 | 0,629 | 0,584 | 0,670 | 0,697 | 0,749 |
+| LR tanpa penanganan | 0,647 | 0,476 | 0,548 | 0,677 | 0,717 | 0,767 |
+| LR `class_weight="balanced"` | 0,549 | 0,715 | 0,621 | 0,684 | 0,704 | 0,767 |
+| LR SMOTE (di dalam fold latih) | 0,547 | 0,716 | 0,620 | 0,683 | 0,702 | 0,767 |
+| RF tanpa penanganan | 0,621 | 0,461 | 0,528 | 0,662 | 0,703 | 0,735 |
+| RF `class_weight="balanced"` | 0,557 | 0,604 | 0,579 | 0,670 | 0,698 | 0,735 |
 
 - Tanpa penanganan, model lebih jarang menandai member berisiko: recall kelas 1 hanya 0,46-0,48, jadi lebih dari separuh member yang akan berhenti terlewat.
-- `class_weight="balanced"` menaikkan recall ke 0,63-0,71 dan F1 kelas 1 naik sekitar 0,05-0,07. Precision turun, tetapi bagi admin, melewatkan member berisiko lebih mahal daripada mengirim pengingat yang ternyata tidak perlu.
+- `class_weight="balanced"` menaikkan recall ke 0,60-0,72 dan F1 kelas 1 naik sekitar 0,05-0,07. Precision turun, tetapi bagi admin, melewatkan member berisiko lebih mahal daripada mengirim pengingat yang ternyata tidak perlu.
 - SMOTE memberi hasil hampir sama dengan `class_weight`, sesuai catatan advisor bahwa oversampling belum tentu membantu. Karena lebih sederhana, model final memakai `class_weight`.
 - ROC-AUC dan PR-AUC tidak berubah, karena penanganan ini hanya menggeser ambang keputusan, bukan urutan skor.
 
@@ -321,22 +323,22 @@ Proporsi kelas: 34,6% tidak memperpanjang vs 65,4% memperpanjang (sekitar 1 : 2)
 
 | Model | Grid | Terbaik | Sebelum → sesudah (F1 macro / ROC-AUC) |
 |---|---|---|---|
-| Random Forest | `max_depth` ∈ {None, 4, 8}, `min_samples_leaf` ∈ {1, 5, 20} | `max_depth=4`, `min_samples_leaf=5` | 0,670 → 0,687 / 0,749 → 0,767 |
-| Logistic Regression | `C` ∈ {0,01; 0,1; 1; 10} | `C=0,01` | 0,680 → 0,681 / 0,769 → 0,769 |
+| Random Forest | `max_depth` ∈ {None, 4, 8}, `min_samples_leaf` ∈ {1, 5, 20} | `max_depth=4`, `min_samples_leaf=20` | 0,670 → 0,693 / 0,735 → 0,759 |
+| Logistic Regression | `C` ∈ {0,01; 0,1; 1; 10} | `C=10` | 0,684 → 0,685 / 0,767 → 0,767 |
 
 Pada Random Forest, membatasi kedalaman pohon mengurangi overfitting dan memberi kenaikan terbesar. Pada Logistic Regression, regularisasi hampir tidak berpengaruh karena modelnya sudah sederhana.
 
 ### Pembanding anomaly detection (saran advisor)
 
-Advisor menyarankan mencoba pendekatan anomaly detection: member yang tidak memperpanjang dianggap anomali. Isolation Forest dilatih tanpa label pada semua periode latih, dan label hanya dipakai untuk menentukan ambang (proporsi yang ditandai = 34,6%). Hasilnya ROC-AUC 0,46 (CV) dan 0,49 (data uji), tidak lebih baik dari tebakan acak. Penyebabnya, pola yang "tidak biasa" di data justru milik member yang sangat aktif dan sudah lama berlangganan (kelompok yang memperpanjang), bukan member yang berhenti. Member yang berhenti tidak langka (sekitar 1 dari 3), jadi tidak cocok diperlakukan sebagai anomali. Karena itu, model utama tetap supervised.
+Advisor menyarankan mencoba pendekatan anomaly detection: member yang tidak memperpanjang dianggap anomali. Isolation Forest dilatih tanpa label pada semua periode latih, dan label hanya dipakai untuk menentukan ambang (proporsi yang ditandai = 34,6%). Hasilnya ROC-AUC 0,47 (CV) dan 0,44 (data uji), tidak lebih baik dari tebakan acak. Penyebabnya, pola yang "tidak biasa" di data justru milik member yang sangat aktif dan sudah lama berlangganan (kelompok yang memperpanjang), bukan member yang berhenti. Member yang berhenti tidak langka (sekitar 1 dari 3), jadi tidak cocok diperlakukan sebagai anomali. Karena itu, model utama tetap supervised.
 
 ### Temuan utama
 
-- **Ada sinyal perilaku.** Hanya periode pertama (semua member belum pernah memperpanjang): ROC-AUC 0,71-0,72 (data V1: 0,45-0,50).
-- **Tidak ada kebocoran.** Tes label diacak: ROC-AUC turun ke 0,48-0,51.
+- **Ada sinyal perilaku.** Hanya periode pertama (semua member belum pernah memperpanjang): ROC-AUC 0,71-0,73 (data V1: 0,45-0,50).
+- **Tidak ada kebocoran.** Tes label diacak: ROC-AUC turun ke 0,50-0,53.
 - **Tidak bergantung pada artefak.** Tanpa `jumlah_perpanjangan` dan `lama_member_hari`, ROC-AUC tetap sekitar 0,76.
-- **Tingkat keaktifan adalah sinyal utama.** Aturan satu fitur (jumlah kunjungan 30 hari) sudah memberi ROC-AUC 0,762; model ML hanya sedikit lebih baik. Generator data menentukan peluang perpanjangan terutama dari tingkat keaktifan.
-- **Fitur tren menyumbang kecil** (ROC-AUC CV +0,006, masih dalam simpangan antar-fold). Rata-rata `tren_kunjungan` hampir sama untuk kedua label (sekitar −0,2). Penyebabnya, penurunan aktivitas di data V2 sengaja dibuat sebagai faktor risiko, bukan penentu: menurut tim DS, 911 periode mengalami penurunan 40-80% dari aktivitas normal masing-masing member, mulai H-21..H-14. Penurunan ada pada 39,2% churner dan 23,5% member yang memperpanjang, dan peluang churn naik dari 29,6% ke 46,9%. Selisih sebesar itu hanya memberi sinyal tambahan yang kecil.
+- **Tingkat keaktifan adalah sinyal utama.** Aturan satu fitur (jumlah kunjungan 30 hari) sudah memberi ROC-AUC 0,756 (CV); model ML hanya sedikit lebih baik, dan di data uji setara. Generator data menentukan peluang perpanjangan terutama dari tingkat keaktifan.
+- **Fitur tren menyumbang kecil** (ROC-AUC CV +0,004, masih dalam simpangan antar-fold). Rata-rata `tren_kunjungan` hampir sama untuk kedua label (sekitar −0,2). Penyebabnya, penurunan aktivitas di data V2 sengaja dibuat sebagai faktor risiko, bukan penentu: menurut tim DS, 911 periode mengalami penurunan 40-80% dari aktivitas normal masing-masing member, mulai H-21..H-14. Penurunan ada pada 39,2% churner dan 23,5% member yang memperpanjang, dan peluang churn naik dari 29,6% ke 46,9%. Selisih sebesar itu hanya memberi sinyal tambahan yang kecil.
 - Churn turun seiring jumlah perpanjangan: 47,6% di periode pertama, 41% di periode kedua, sampai sekitar 18% setelah 5 kali.
 
 Kesimpulan: pipeline dan model siap dipakai. Angka di atas mencerminkan aturan generator data dummy, bukan performa pada data asli.
@@ -420,7 +422,8 @@ summit-gym-ai/
 ├── reports/               # comparison.csv/.md, coba_reminder.md
 ├── tests/
 ├── bruno/
-├── data/raw/              # CSV (tidak di-commit)
+├── data/raw/              # CSV clean V2 dari tim DS (tidak di-commit)
+├── data/split/            # train.csv/test.csv split resmi DS (tidak di-commit)
 ├── .github/workflows/test.yml
 ├── Dockerfile
 ├── .env.example
