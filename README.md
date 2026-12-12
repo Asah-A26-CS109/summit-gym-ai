@@ -26,7 +26,7 @@ React (frontend) -> Express (summit-gym-backend) -> FastAPI (repo ini) -> Gemini
 
 ## Definisi
 
-Semua definisi ini sementara dan belum final (lihat pertanyaan untuk advisor).
+Semua definisi ini sementara dan belum final.
 
 - **Label 1 ("tidak memperpanjang")**: tidak ada periode baru dengan `tanggal_mulai <= tanggal_akhir + 7 hari`.
 - **Titik prediksi**: H-7, yaitu `tanggal_akhir - 7 hari`. Fitur hanya memakai data dengan tanggal sebelum titik ini.
@@ -374,34 +374,6 @@ Data V2 (`*_clean_v2.csv`) lolos semua pengecekan otomatis dan sesuai dengan par
 - `tren_kunjungan` untuk periode reaktivasi bisa tercampur jeda sebelum reaktivasi, karena API hanya menerima `tanggal_daftar` (211 dari 3.109 periode).
 - Akhir data 22 Nov 2026; periode yang berakhir setelah 15 Nov 2026 belum punya label.
 - Fitur opsional (durasi sesi, pembelian produk) belum dikerjakan.
-
-## Pertanyaan untuk advisor
-
-Sudah dijawab advisor: supervised sebagai model utama (anomaly detection sebagai pembanding; hasilnya ROC-AUC 0,46, lihat "Pembanding anomaly detection"), F1 sebagai metrik (laporan memuat F1 macro dan weighted), model tahan imbalance seperti random forest lebih dipilih daripada oversampling, prediksi dijalankan terjadwal (batch) dan disimpan di database.
-
-Yang masih terbuka:
-
-1. Titik prediksi: training memakai H-7, sedangkan saran advisor adalah batch bulanan di tanggal cutoff (20-25). Apakah cukup memprediksi member yang jatuh tempo dalam jendela tertentu setelah cutoff, atau training perlu beberapa snapshot (H-14, H-7, H-3)?
-2. Model ML hanya sedikit lebih baik dari aturan "jumlah kunjungan 30 hari" karena data dummy dibangkitkan terutama dari tingkat keaktifan. Apakah ini cukup dilaporkan apa adanya?
-3. Split per grup member (stratified) atau split waktu (latih sampai bulan X, uji setelahnya)?
-4. Ambang skor untuk Rendah/Sedang/Tinggi: tetap, berdasarkan kuantil, atau berdasarkan kalibrasi?
-5. Apakah boleh mengirim nama member ke Gemini free tier (data bisa dipakai Google) jika nanti memakai data asli?
-6. Nada pesan dibedakan per tingkat risiko? Harga paket boleh disebut di pesan?
-
-## Pertanyaan untuk tim FS
-
-0. Koordinasi keamanan (mendesak): file `.env` backend ter-commit di repo publik `summit-gym-backend` dan memuat kredensial Supabase service role. Mohon rotasi service role key di Supabase, lalu hapus `.env` dari repo termasuk dari riwayat git (menghapus file saja tidak cukup), dan pastikan `.env` ada di `.gitignore`.
-1. Setuju dengan kontrak di atas (Express mengirim data mentah ringkas dan daftar member)? Atau lebih suka kirim `id_member` saja?
-2. Kode error untuk payload salah: 422 atau 400? Apakah `success` tetap string?
-3. Mekanisme auth: `X-API-Key` dari env, setuju?
-4. Timeout Express ke FastAPI: cold start free tier bisa 30-60 detik. Perlu indikator loading dan timeout yang cukup.
-5. Kapan Express butuh endpoint online untuk integrasi? (Usulan: dummy online Jumat 4 Des.)
-
-## Pertanyaan untuk tim DS
-
-Permintaan sebelumnya (lebih dari satu perpanjangan, variasi jeda, reaktivasi, `jenis_periode`) sudah dipenuhi di data V2. Satu catatan opsional:
-
-1. Penurunan aktivitas sudah diterapkan sebagai faktor risiko (39,2% churner vs 23,5% renewer, mulai H-21..H-14, 40-80% dari aktivitas normal) dan sudah dibaca oleh fitur `tren_kunjungan`. Data V2 diterima apa adanya; tidak perlu regenerasi.
 
 ## Struktur repo
 
