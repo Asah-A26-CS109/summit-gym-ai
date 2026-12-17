@@ -209,3 +209,22 @@ def test_konfigurasi_klien_gemini_valid_tanpa_jaringan():
     )
     assert cfg.thinking_config.thinking_level.value == "LOW"
     assert GoogleGeminiClient("kunci-palsu", "gemini-2.5-flash", 8.0, "")._thinking is None
+
+
+def test_timeout_di_bawah_10_detik_dinaikkan_ke_10(monkeypatch):
+    """Gemini menolak deadline < 10 detik (HTTP 400), jadi client harus memakai minimal 10 detik."""
+    from google import genai
+
+    dicatat = {}
+
+    class ClientPalsu:
+        def __init__(self, api_key, http_options):
+            dicatat["timeout"] = http_options.timeout
+
+    monkeypatch.setattr(genai, "Client", ClientPalsu)
+    from app.services.gemini import GoogleGeminiClient
+
+    GoogleGeminiClient("kunci", "model", timeout_detik=8)
+    assert dicatat["timeout"] == 10_000
+    GoogleGeminiClient("kunci", "model", timeout_detik=15)
+    assert dicatat["timeout"] == 15_000

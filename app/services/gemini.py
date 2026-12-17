@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 PESAN_AI_TIDAK_TERSEDIA = "Layanan AI sedang tidak tersedia, memakai template standar"
 PESAN_DRAF_TIDAK_LOLOS = "Draf AI tidak lolos validasi, memakai template standar"
 PESAN_SUKSES = "Draf pesan berhasil dibuat"
+BATAS_MINIMAL_TIMEOUT_DETIK = 10.0
 
 
 class GeminiError(Exception):
@@ -45,7 +46,8 @@ class GoogleGeminiClient:
         self._client = genai.Client(
             api_key=api_key,
             http_options=types.HttpOptions(
-                timeout=int(timeout_detik * 1000),  # milidetik
+                # milidetik; Gemini menolak deadline < 10 detik (HTTP 400 "deadline too short")
+                timeout=int(max(timeout_detik, BATAS_MINIMAL_TIMEOUT_DETIK) * 1000),
                 # Retry bawaan SDK dimatikan: SDK juga mengulang 429 (kuota habis) dengan jeda,
                 # padahal kita ingin langsung jatuh ke template. Coba ulang diatur di buat_draf().
                 retry_options=types.HttpRetryOptions(attempts=1),

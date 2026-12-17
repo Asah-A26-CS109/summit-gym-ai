@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     gemini_api_key: str = ""
     # Model stabil (GA) berlatensi rendah. Model 2.5 hanya tersedia untuk akun yang pernah memakainya.
     gemini_model: str = "gemini-3.5-flash-lite"
-    gemini_timeout_detik: float = 8.0
+    # Gemini menolak deadline < 10 detik (HTTP 400), nilai lebih kecil dinaikkan ke 10.
+    gemini_timeout_detik: float = 10.0
     # Tingkat "thinking" Gemini 3.x: minimal/low/medium/high. Kosongkan untuk model tanpa thinking_level.
     gemini_thinking_level: str = "low"
     model_dir: Path = Path("models")

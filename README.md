@@ -271,7 +271,7 @@ Langkah deploy ke Render (gratis) memakai `render.yaml`:
 4. Kirim URL dan `AI_SERVICE_API_KEY` ke tim FS lewat jalur privat. Swagger UI ada di `/docs`.
 
 - `Dockerfile` ditujukan untuk Hugging Face Spaces (Docker, port 7860) atau Render (port dari env `PORT`; default 7860).
-- Env var yang diset sebagai secret di platform: `AI_SERVICE_API_KEY`, `GEMINI_API_KEY`. Opsional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`; model 2.5 hanya tersedia untuk akun yang pernah memakainya), `GEMINI_THINKING_LEVEL` (default `low`; kosongkan untuk model 2.x), `GEMINI_TIMEOUT_DETIK` (default 8), `KODE_STATUS_VALIDASI` (default 422). Jangan commit `.env`.
+- Env var yang diset sebagai secret di platform: `AI_SERVICE_API_KEY`, `GEMINI_API_KEY`. Opsional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`; model 2.5 hanya tersedia untuk akun yang pernah memakainya), `GEMINI_THINKING_LEVEL` (default `low`; kosongkan untuk model 2.x), `GEMINI_TIMEOUT_DETIK` (default 10, minimal 10 karena Gemini menolak batas waktu lebih pendek), `KODE_STATUS_VALIDASI` (default 422). Jangan commit `.env`.
 - Image serving tidak berisi TensorFlow. Karena model terpilih adalah Random Forest, ini cukup. Jika nanti Neural Network yang terpilih (`models/model.keras`), aktifkan baris `tensorflow-cpu` di `Dockerfile`.
 - `models/` ikut disalin ke image, jadi model harus sudah ada di repo atau di-build sebelum deploy.
 - Free tier bisa tidur saat tidak dipakai, sehingga request pertama lambat (bisa 30-60 detik). Panggil `/health` sebelum demo untuk membangunkan server.
@@ -350,7 +350,7 @@ Prompt (`app/services/prompt.py`):
 - Tanggal diformat di Python ("1 Desember 2026") dan `sisa_hari` dihitung di server. Gemini tidak menghitung apa pun.
 - Instruksi sistem: gaya sopan dan santai, 2-4 kalimat, sapaan "Kak" + nama lengkap; dilarang menyebut promo, diskon, harga, nominal, persentase, jam buka, alamat, nomor telepon, tautan; tidak boleh menulis angka selain tanggal dan sisa hari; hanya memakai isi blok DATA MEMBER. Ada beberapa contoh few-shot.
 - Data member ada di blok terpisah dan diperlakukan sebagai data, bukan instruksi. Field `nama` divalidasi polanya untuk menahan prompt injection.
-- Gemini: model dari env `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `thinking_level` rendah, timeout 8 detik (bisa diubah), retry bawaan SDK dimatikan dan diganti satu kali coba ulang untuk timeout/error server (kuota habis langsung ke template), temperature 0,4, `max_output_tokens` 1024 karena token thinking ikut terhitung.
+- Gemini: model dari env `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `thinking_level` rendah, timeout 10 detik (bisa dinaikkan; nilai di bawah 10 otomatis dinaikkan ke 10 karena Gemini menolaknya dengan HTTP 400), retry bawaan SDK dimatikan dan diganti satu kali coba ulang untuk timeout/error server (kuota habis langsung ke template), temperature 0,4, `max_output_tokens` 1024 karena token thinking ikut terhitung.
 
 Validator (`app/services/validator.py`) memeriksa:
 

@@ -20,6 +20,6 @@ services:
       - key: GEMINI_THINKING_LEVEL
         value: low
       - key: GEMINI_TIMEOUT_DETIK
-        value: "8"
+        value: "10"
       - key: KODE_STATUS_VALIDASI
         value: "422"
