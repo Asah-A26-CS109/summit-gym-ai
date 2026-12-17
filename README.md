@@ -263,18 +263,30 @@ GitHub Actions (`.github/workflows/test.yml`) menjalankan `pytest` di setiap pus
 
 Status: **belum di-deploy.**
 
-Langkah deploy ke Render (gratis) memakai `render.yaml`:
+Target utama: **Hugging Face Spaces** (Docker, gratis, tanpa kartu kredit). Render sekarang meminta kartu kredit, jadi `render.yaml` hanya disimpan sebagai alternatif.
 
-1. Login ke [Render](https://render.com), lalu pilih **New → Blueprint** dan hubungkan repo `Asah-A26-CS109/summit-gym-ai` (branch `main`).
-2. Render membaca `render.yaml` dan meminta dua nilai rahasia: `AI_SERVICE_API_KEY` (string acak panjang, sama dengan yang disimpan Express) dan `GEMINI_API_KEY` (dari Google AI Studio).
-3. Tunggu build selesai, lalu buka `https://<nama-service>.onrender.com/health`. Respons harus `"model_termuat": true` dan `"gemini_terkonfigurasi": true`.
-4. Kirim URL dan `AI_SERVICE_API_KEY` ke tim FS lewat jalur privat. Swagger UI ada di `/docs`.
+Langkah deploy ke Hugging Face Spaces:
 
-- `Dockerfile` ditujukan untuk Hugging Face Spaces (Docker, port 7860) atau Render (port dari env `PORT`; default 7860).
+1. Login ke [Hugging Face](https://huggingface.co), lalu pilih **New → Space**. Isi nama (misalnya `summit-gym-ai`), pilih SDK **Docker** (template Blank), hardware **CPU basic (free)**, dan visibilitas **Public**. Space harus public supaya Express bisa memanggilnya tanpa token HF; endpoint tetap dilindungi `X-API-Key`.
+2. Di Space, buka **Settings → Variables and secrets**, lalu tambahkan dua **Secret**: `AI_SERVICE_API_KEY` (string acak panjang, sama dengan yang disimpan Express) dan `GEMINI_API_KEY` (dari Google AI Studio).
+3. Buat token akses di **Settings → Access Tokens** akun HF, jenis **Write**.
+4. Dari root repo, jalankan skrip deploy. Saat Git meminta login, isi username HF dan token tadi sebagai password:
+
+   ```powershell
+   .\scripts\deploy_hf.ps1 -Space "nama-akun/summit-gym-ai"
+   ```
+
+   Skrip hanya menyalin file serving (`Dockerfile`, `requirements.txt`, `app/`, `pipeline/`, `models/`, dan `deploy/hf/README.md` sebagai README Space), lalu push ke Space. File `.env` tidak pernah ikut. Tambahkan `-TanpaPush` untuk melihat isi yang akan dikirim tanpa push.
+5. Tunggu build selesai (tab **Logs** di Space), lalu buka `https://<nama-akun>-summit-gym-ai.hf.space/health`. Respons harus `"model_termuat": true` dan `"gemini_terkonfigurasi": true`.
+6. Kirim URL dan `AI_SERVICE_API_KEY` ke tim FS lewat jalur privat. Swagger UI ada di `/docs`.
+
+Untuk memperbarui Space setelah ada perubahan di `main`, jalankan skrip yang sama lagi.
+
+- `Dockerfile` dipakai untuk Hugging Face Spaces (port 7860) atau Render (port dari env `PORT`; default 7860).
 - Env var yang diset sebagai secret di platform: `AI_SERVICE_API_KEY`, `GEMINI_API_KEY`. Opsional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`; model 2.5 hanya tersedia untuk akun yang pernah memakainya), `GEMINI_THINKING_LEVEL` (default `low`; kosongkan untuk model 2.x), `GEMINI_TIMEOUT_DETIK` (default 10, minimal 10 karena Gemini menolak batas waktu lebih pendek), `KODE_STATUS_VALIDASI` (default 422). Jangan commit `.env`.
 - Image serving tidak berisi TensorFlow. Karena model terpilih adalah Random Forest, ini cukup. Jika nanti Neural Network yang terpilih (`models/model.keras`), aktifkan baris `tensorflow-cpu` di `Dockerfile`.
 - `models/` ikut disalin ke image, jadi model harus sudah ada di repo atau di-build sebelum deploy.
-- Free tier bisa tidur saat tidak dipakai, sehingga request pertama lambat (bisa 30-60 detik). Panggil `/health` sebelum demo untuk membangunkan server.
+- Space gratis tidur setelah sekitar 48 jam tidak dipakai, dan bangun lagi saat dikunjungi (bisa 1-2 menit). Buka `/health` atau halaman Space sebelum demo untuk membangunkannya.
 - URL, contoh request, dan API key dikirim ke tim FS lewat jalur privat, bukan lewat repo.
 
 ## Hasil sementara
@@ -389,7 +401,8 @@ summit-gym-ai/
 │   └── services/          # gemini, prompt, validator, templates, model
 ├── pipeline/              # load, checks, label, features (build_features)
 ├── training/              # train, models, evaluate
-├── scripts/coba_reminder.py
+├── scripts/             # coba_reminder.py, deploy_hf.ps1
+├── deploy/hf/README.md   # README khusus Hugging Face Space
 ├── models/                # model.pkl + model_meta.json
 ├── reports/               # comparison.csv/.md, coba_reminder.md
 ├── tests/
