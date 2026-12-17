@@ -36,7 +36,10 @@ def parse_tanggal(s: pd.Series) -> pd.Series:
 
 def baca_csv(path: Path) -> pd.DataFrame:
     # sep=None: pandas mendeteksi pemisah (',' atau ';') per file.
-    df = pd.read_csv(path, sep=None, engine="python", dtype={k: str for k in KOLOM_STRING})
+    # utf-8-sig: file hasil ekspor Excel diawali BOM; tanpa ini kolom pertama terbaca "\ufeffid_...".
+    df = pd.read_csv(
+        path, sep=None, engine="python", encoding="utf-8-sig", dtype={k: str for k in KOLOM_STRING}
+    )
     df.columns = [c.strip().lower() for c in df.columns]
     return df
 

@@ -217,7 +217,12 @@ Atau dependensi training (serving + TensorFlow + imbalanced-learn):
 pip install -r requirements-train.txt
 ```
 
-Salin file `*_clean_v2.csv` dari https://github.com/Asah-A26-CS109/summit-gym-ds ke `data/raw/` (folder ini masuk `.gitignore`). Jangan campur dengan file `*_clean.csv` versi lama di folder yang sama, karena `_clean.csv` dibaca lebih dulu. Salin juga `train.csv` dan `test.csv` hasil split resmi tim DS (StratifiedGroupKFold 5-fold, seed 42, fold pertama sebagai uji) ke `data/split/`. Training memakai split ini dan berhenti dengan error jika id_riwayat atau labelnya tidak cocok dengan label pipeline. Jika `data/split/` kosong, training membuat split sendiri dengan metode yang sama (urutan baris berbeda, jadi hasil splitnya juga berbeda). Hanya training dan tes pipeline yang butuh data; menjalankan API tidak.
+Data diambil dari repo tim DS https://github.com/Asah-A26-CS109/summit-gym-ds (folder ini masuk `.gitignore`, tidak di-commit):
+
+- `data_raw_v2/data.zip` berisi 9 file `*_clean.csv` (data V2). Ekstrak ke `data/raw/`. Jangan campur dengan file versi lama di folder yang sama: `_clean.csv` dibaca lebih dulu daripada `_clean_v2.csv`. File dari repo DS diawali BOM (hasil ekspor Excel); loader membacanya dengan `utf-8-sig`, jadi tidak perlu diubah.
+- `labeling_spliting/data.zip` berisi `train.csv` dan `test.csv`, split resmi tim DS (StratifiedGroupKFold 5-fold, seed 42, fold pertama sebagai uji). Ekstrak keduanya ke `data/split/`. Training memakai split ini dan berhenti dengan error jika id_riwayat atau labelnya tidak cocok dengan label pipeline. Jika `data/split/` kosong, training membuat split sendiri dengan metode yang sama (urutan baris berbeda, jadi hasil splitnya juga berbeda).
+
+Hanya training, tes pipeline, dan `scripts/coba_reminder.py` yang butuh data; menjalankan API tidak.
 
 Salin contoh konfigurasi, lalu isi `AI_SERVICE_API_KEY` (dan `GEMINI_API_KEY` jika mau memakai Gemini asli):
 
@@ -253,6 +258,12 @@ Uji manual draf pesan untuk 10 member ke Gemini asli. Ini memakai kuota Gemini d
 
 ```powershell
 python -m scripts.coba_reminder
+```
+
+Uji akhir sesuai Rencana Pengujian project plan (model asli, input salah, kegagalan Gemini; tidak memakai kuota Gemini). Hasil disimpan di `reports/uji_akhir.md`:
+
+```powershell
+python -m scripts.uji_akhir
 ```
 
 Koleksi Bruno ada di folder `bruno/` (buka sebagai collection di Bruno, pilih environment `local`). Isinya: health, predict (valid, invalid, tanpa key), reminder (valid, invalid, tanpa key).
@@ -376,7 +387,46 @@ Validator (`app/services/validator.py`) memeriksa:
 
 Fallback: template statis (`app/services/templates.py`) dipakai jika Gemini tidak dikonfigurasi, timeout, kuota habis (429), key salah (401/403), atau draf tidak lolos validator. Alasan dicatat di log tanpa data pribadi.
 
-Hasil `scripts/coba_reminder.py` (`reports/coba_reminder.md`): 10 member, **10/10 lolos validator**. Perlu dicatat, run ini belum memakai Gemini asli: `GEMINI_API_KEY` belum diset, jadi semua 10 draf berasal dari template (`gemini_tidak_dikonfigurasi`). Setelah perbaikan timeout (minimal 10 detik), `generate-reminder` sudah diuji dengan Gemini asli di lokal dan di server SnapDeploy: draf dibuat oleh Gemini (`"sumber": "gemini"`) dan lolos validator. `scripts/coba_reminder.py` untuk 10 member belum dijalankan ulang dengan Gemini asli.
+Hasil `scripts/coba_reminder.py` (`reports/coba_reminder.md`, dijalankan 17 Des 2026 setelah perbaikan timeout): 10 member dummy dengan paket, tanggal jatuh tempo, dan sisa hari (0, 1, 3, 5, 7) berbeda. **10/10 draf dibuat oleh Gemini asli (`gemini-3.5-flash-lite`) dan 10/10 lolos validator**: nama, paket, dan tanggal sesuai data, tanpa promo, harga, atau tautan. `generate-reminder` di server SnapDeploy juga sudah diuji dan menghasilkan draf dari Gemini. Draf memakai emoji (💪, 😊), yang diizinkan validator.
+
+## Pengujian
+
+Ringkasan hasil uji sesuai Rencana Pengujian di project plan:
+
+| Fitur yang diuji | Cara menguji | Hasil |
+|---|---|---|
+| Evaluasi model | Model terpilih dievaluasi sekali pada data uji resmi DS (20%, 579 periode) | F1 macro 0,699, precision kelas 1 0,573, recall kelas 1 0,701, F1 weighted 0,720 (lihat "Hasil sementara") |
+| Prediksi risiko, input valid | `scripts/uji_akhir.py`: 2 member (aktif dan tanpa kunjungan) | HTTP 200, skor 0-1 dan label Rendah/Sedang/Tinggi |
+| Prediksi risiko, input salah | Field wajib hilang, nilai negatif, tipe salah, paket di luar pilihan, format tanggal salah, tanpa API key | HTTP 422 dengan nama field yang salah (401 tanpa key); `/health` tetap 200 |
+| Draf pesan pengingat | `scripts/coba_reminder.py`: 10 member dummy, Gemini asli | 10/10 dari Gemini, 10/10 lolos validator |
+| Kegagalan Gemini | `scripts/uji_akhir.py`: API key salah (panggilan asli), timeout, kuota habis, draf mengarang diskon dan harga (disimulasikan) | HTTP 200 dengan `sumber: "template"` dan pesan "Layanan AI sedang tidak tersedia" atau "Draf AI tidak lolos validasi" |
+| Deploy | `/health`, `/docs`, kedua endpoint di server SnapDeploy | Model termuat, Gemini terkonfigurasi, tanpa key 401, hasil sama dengan lokal |
+| Unit dan integrasi | `pytest` (juga di GitHub Actions) | 107 tes lulus dengan data DS; 104 lulus dan 3 dilewati tanpa data |
+
+Hasil lengkap: `reports/uji_akhir.md`, `reports/coba_reminder.md`, `reports/comparison.md`.
+
+Integrasi dengan backend: repo `summit-gym-backend` memanggil kedua endpoint dari `src/services/ai/controllers/ai-controllers.js` (env `AI_SERVICE_URL` dan `AI_SERVICE_KEY`, timeout 30 detik). Hasil prediksi disimpan di kolom `risiko_ai` tabel `membership`. Isi `AI_SERVICE_KEY` di backend harus sama dengan `AI_SERVICE_API_KEY` di layanan ini.
+
+## Sumber data dan library
+
+Data:
+
+- **Dataset dummy (simulasi) buatan tim DS A26-CS109**, https://github.com/Asah-A26-CS109/summit-gym-ds. Summit Gym hanya memberikan struktur kolom pencatatan member, tanpa isi data, sehingga isinya dibuat oleh tim DS mengikuti struktur itu dan parameter V2 (`data_raw_v2/Data_Parameters_Summit_Gym_V2.txt`). Label `label_churn` dan split latih/uji juga dari tim DS. Data ini bukan data asli UMKM; lihat "Keterbatasan data dummy".
+- Tidak ada dataset publik atau model pretrained yang dipakai. Semua model dilatih sendiri dari data di atas.
+
+Layanan dan library (versi di `requirements.txt` dan `requirements-train.txt`):
+
+| Nama | Dipakai untuk | Sumber |
+|---|---|---|
+| Google Gemini API (`google-genai`, model `gemini-3.5-flash-lite`) | Draf pesan pengingat | https://ai.google.dev |
+| FastAPI, Uvicorn, Pydantic, pydantic-settings | REST API, validasi input, konfigurasi | https://fastapi.tiangolo.com |
+| scikit-learn | Preprocessing, Logistic Regression, Random Forest, Isolation Forest, evaluasi, GridSearchCV | https://scikit-learn.org |
+| imbalanced-learn | SMOTE (pembanding) | https://imbalanced-learn.org |
+| TensorFlow / Keras | Neural Network pembanding | https://www.tensorflow.org |
+| pandas, NumPy | Pengolahan data dan fitur | https://pandas.pydata.org, https://numpy.org |
+| joblib | Menyimpan dan memuat model | https://joblib.readthedocs.io |
+| pytest, httpx | Pengujian | https://pytest.org |
+| SnapDeploy | Hosting layanan AI (free tier) | https://snapdeploy.dev |
 
 ## Keterbatasan data dummy
 
@@ -403,9 +453,9 @@ summit-gym-ai/
 │   └── services/          # gemini, prompt, validator, templates, model
 ├── pipeline/              # load, checks, label, features (build_features)
 ├── training/              # train, models, evaluate
-├── scripts/coba_reminder.py
+├── scripts/             # coba_reminder.py, uji_akhir.py
 ├── models/                # model.pkl + model_meta.json
-├── reports/               # comparison.csv/.md, coba_reminder.md
+├── reports/               # comparison.csv/.md, coba_reminder.md, uji_akhir.md
 ├── tests/
 ├── bruno/
 ├── data/raw/              # CSV clean V2 dari tim DS (tidak di-commit)
