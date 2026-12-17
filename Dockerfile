@@ -1,4 +1,4 @@
-# Image serving untuk Hugging Face Spaces (Docker, port 7860) atau Render (PORT dari env).
+# Image serving Docker (SnapDeploy, Render, atau platform lain). Port dari env PORT, default 7860.
 FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
