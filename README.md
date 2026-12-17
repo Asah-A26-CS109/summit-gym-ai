@@ -2,7 +2,7 @@
 
 Layanan AI berbasis FastAPI untuk capstone Asah 2026, tim A26-CS109, UMKM Summit Gym. Layanan ini punya dua fungsi: memberi label risiko member tidak memperpanjang membership (Rendah/Sedang/Tinggi beserta skor 0-1), dan membuat draf pesan pengingat perpanjangan lewat Gemini yang siap disalin admin. Layanan ini dipanggil oleh backend Express, bukan langsung oleh frontend.
 
-Status saat ini: kerangka, pipeline, training, dan draf pesan sudah jalan. Model dilatih pada data dummy, dan hasilnya belum bisa dipakai sebagai klaim performa (lihat bagian "Hasil sementara"). Belum di-deploy.
+Status saat ini: kerangka, pipeline, training, dan draf pesan sudah jalan. Model dilatih pada data dummy, dan hasilnya belum bisa dipakai sebagai klaim performa (lihat bagian "Hasil sementara"). Sudah di-deploy di SnapDeploy (lihat bagian "Deploy").
 
 ## Masalah dan pengguna
 
@@ -261,21 +261,35 @@ GitHub Actions (`.github/workflows/test.yml`) menjalankan `pytest` di setiap pus
 
 ## Deploy
 
-Status: **belum di-deploy.**
+Status: **sudah di-deploy di [SnapDeploy](https://snapdeploy.dev)** (17 Des 2026, branch `main`). URL dan API key dikirim ke tim FS lewat jalur privat, bukan lewat repo.
 
-Langkah deploy ke Render (gratis) memakai `render.yaml`:
+Pengecekan setelah deploy: `/health` mengembalikan `"model_termuat": true` dan `"gemini_terkonfigurasi": true`, `/docs` bisa dibuka, request tanpa `X-API-Key` ditolak 401, `predict-renewal-risk` memberi hasil yang sama dengan lokal, dan `generate-reminder` menghasilkan draf dengan `"sumber": "gemini"`.
 
-1. Login ke [Render](https://render.com), lalu pilih **New → Blueprint** dan hubungkan repo `Asah-A26-CS109/summit-gym-ai` (branch `main`).
-2. Render membaca `render.yaml` dan meminta dua nilai rahasia: `AI_SERVICE_API_KEY` (string acak panjang, sama dengan yang disimpan Express) dan `GEMINI_API_KEY` (dari Google AI Studio).
-3. Tunggu build selesai, lalu buka `https://<nama-service>.onrender.com/health`. Respons harus `"model_termuat": true` dan `"gemini_terkonfigurasi": true`.
-4. Kirim URL dan `AI_SERVICE_API_KEY` ke tim FS lewat jalur privat. Swagger UI ada di `/docs`.
+Kenapa SnapDeploy: Render sekarang meminta kartu kredit, dan Docker di Hugging Face Spaces berbayar. Free tier SnapDeploy tidak meminta kartu: 512 MB RAM, 0,25 vCPU, 100 jam aktif per bulan. `render.yaml` tetap disimpan sebagai alternatif.
 
-- `Dockerfile` ditujukan untuk Hugging Face Spaces (Docker, port 7860) atau Render (port dari env `PORT`; default 7860).
-- Env var yang diset sebagai secret di platform: `AI_SERVICE_API_KEY`, `GEMINI_API_KEY`. Opsional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`; model 2.5 hanya tersedia untuk akun yang pernah memakainya), `GEMINI_THINKING_LEVEL` (default `low`; kosongkan untuk model 2.x), `GEMINI_TIMEOUT_DETIK` (default 10, minimal 10 karena Gemini menolak batas waktu lebih pendek), `KODE_STATUS_VALIDASI` (default 422). Jangan commit `.env`.
+Langkah deploy (atau deploy ulang di akun lain):
+
+1. Login ke SnapDeploy dengan **Sign in with GitHub**, lalu **Deploy → Connect GitHub** dan pilih repo ini, branch `main`. Repo milik organisasi baru muncul setelah admin organisasi menyetujui aplikasi SnapDeploy di **Settings → Third-party access**; alternatifnya, deploy dari fork pribadi.
+2. Di **Advanced options**, biarkan Root Directory, Dockerfile Path, Build Context, dan Start Command kosong (SnapDeploy mem-build `Dockerfile` apa adanya). Isi **Port** dengan `7860`, sama dengan `EXPOSE` di `Dockerfile`. Tanpa ini SnapDeploy mengira FastAPI berjalan di port 8000.
+3. Di **Environment Variables**, isi `AI_SERVICE_API_KEY` (string acak panjang, sama dengan yang disimpan Express) dan `GEMINI_API_KEY` (dari Google AI Studio). Isi nilainya tanpa tanda petik.
+4. Tunggu build selesai (sekitar 2-4 menit), lalu buka `https://<nama-container>.containers.snapdeploy.app/health`. Respons harus `"model_termuat": true` dan `"gemini_terkonfigurasi": true`. Alamat `/` memang mengembalikan 404 karena tidak ada halaman di sana.
+5. Kirim URL dan `AI_SERVICE_API_KEY` ke tim FS lewat jalur privat. Swagger UI ada di `/docs`.
+
+Setiap push ke `main` otomatis di-deploy ulang. Batas free tier 5 deploy per 12 jam, dan build yang gagal ikut dihitung.
+
+Membuat `AI_SERVICE_API_KEY` di PowerShell:
+
+```powershell
+$b = New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); ($b | ForEach-Object { $_.ToString('x2') }) -join ''
+```
+
+Catatan:
+
+- **Container tidur setelah 15 menit tanpa trafik, dan hanya bangun lewat kunjungan browser (sekitar 60-90 detik).** Request dari Express tidak membangunkannya. Buka `/health` di browser sebelum demo atau sebelum admin memakai fitur AI. Express sebaiknya menampilkan pesan yang jelas jika layanan AI tidak merespons.
+- Env var opsional: `GEMINI_MODEL` (default `gemini-3.5-flash-lite`; model 2.5 hanya tersedia untuk akun yang pernah memakainya), `GEMINI_THINKING_LEVEL` (default `low`; kosongkan untuk model 2.x), `GEMINI_TIMEOUT_DETIK` (default 10, minimal 10 karena Gemini menolak batas waktu lebih pendek), `KODE_STATUS_VALIDASI` (default 422). Jangan commit `.env`.
+- `Dockerfile` membaca port dari env `PORT` (default 7860), jadi bisa dipakai juga di Render atau platform Docker lain.
 - Image serving tidak berisi TensorFlow. Karena model terpilih adalah Random Forest, ini cukup. Jika nanti Neural Network yang terpilih (`models/model.keras`), aktifkan baris `tensorflow-cpu` di `Dockerfile`.
-- `models/` ikut disalin ke image, jadi model harus sudah ada di repo atau di-build sebelum deploy.
-- Free tier bisa tidur saat tidak dipakai, sehingga request pertama lambat (bisa 30-60 detik). Panggil `/health` sebelum demo untuk membangunkan server.
-- URL, contoh request, dan API key dikirim ke tim FS lewat jalur privat, bukan lewat repo.
+- `models/` ikut disalin ke image, jadi model harus sudah ada di repo sebelum deploy.
 
 ## Hasil sementara
 
@@ -362,7 +376,7 @@ Validator (`app/services/validator.py`) memeriksa:
 
 Fallback: template statis (`app/services/templates.py`) dipakai jika Gemini tidak dikonfigurasi, timeout, kuota habis (429), key salah (401/403), atau draf tidak lolos validator. Alasan dicatat di log tanpa data pribadi.
 
-Hasil `scripts/coba_reminder.py` (`reports/coba_reminder.md`): 10 member, **10/10 lolos validator**. Perlu dicatat, run ini belum memakai Gemini asli: `GEMINI_API_KEY` belum diset, jadi semua 10 draf berasal dari template (`gemini_tidak_dikonfigurasi`). Uji dengan Gemini asli masih belum dilakukan.
+Hasil `scripts/coba_reminder.py` (`reports/coba_reminder.md`): 10 member, **10/10 lolos validator**. Perlu dicatat, run ini belum memakai Gemini asli: `GEMINI_API_KEY` belum diset, jadi semua 10 draf berasal dari template (`gemini_tidak_dikonfigurasi`). Setelah perbaikan timeout (minimal 10 detik), `generate-reminder` sudah diuji dengan Gemini asli di lokal dan di server SnapDeploy: draf dibuat oleh Gemini (`"sumber": "gemini"`) dan lolos validator. `scripts/coba_reminder.py` untuk 10 member belum dijalankan ulang dengan Gemini asli.
 
 ## Keterbatasan data dummy
 
