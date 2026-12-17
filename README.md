@@ -325,6 +325,14 @@ Di data uji, aturan satu fitur (`baseline_aturan`) sedikit lebih tinggi dari ran
 
 **Model terpilih: `random_forest`** (`max_depth=4`, `min_samples_leaf=20`), dipilih dari F1 macro rata-rata CV. Data uji hanya dievaluasi sekali di akhir. `models/model.pkl` adalah random forest ini (versi `random_forest-20261212`). Ketidakseimbangan kelas ditangani dengan `class_weight="balanced"`; varian SMOTE untuk LR hasilnya hampir sama, sesuai saran advisor bahwa oversampling belum tentu membantu.
 
+### File model
+
+Model terpilih ada di repo (`models/model.pkl` dan `models/model_meta.json`) dan salinannya di Google Drive: https://drive.google.com/drive/folders/1a59am9bCVfURNbzt5m-uV2Xv1RnfDGUZ
+
+- `model.pkl`: `sklearn.Pipeline` (preprocessing + Random Forest), dimuat dengan `joblib.load`. Versi `random_forest-20261212`, 800.267 byte, SHA-256 `181fdf505a16455e1b000fd1a16d74081f77968ac9bcaeaa718b4cb17cd5ef18`.
+- `model_meta.json`: daftar fitur, ambang label, metrik CV dan data uji, tanggal latih.
+- Untuk memakai model dari Drive, unduh kedua file ke folder `models/` lalu jalankan server seperti biasa. Versi scikit-learn harus sama dengan `requirements.txt` (1.6.1).
+
 ### Penanganan ketidakseimbangan kelas
 
 Proporsi kelas: 34,6% tidak memperpanjang vs 65,4% memperpanjang (sekitar 1 : 2), jadi data tidak seimbang. Pengaruh tiap penanganan (CV 5-fold, data latih; `reports/comparison.md` bagian 4c):
