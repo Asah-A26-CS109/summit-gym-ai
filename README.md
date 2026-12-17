@@ -37,9 +37,33 @@ Cross-validation 5-fold di data latih, lalu model terpilih dievaluasi sekali pad
 | Neural Network (Keras) | 0,671 | 0,758 |
 | Random Forest pada data uji | 0,699 | 0,784 |
 
-Ketidakseimbangan kelas (34,6% vs 65,4%) ditangani dengan `class_weight="balanced"`, dan hyperparameter dipilih dengan `GridSearchCV`. Draf pesan diuji pada 10 member dengan Gemini asli: 10/10 lolos validator. Jika Gemini gagal, layanan memakai template pesan standar.
+**Alasan memilih Random Forest:** F1 macro rata-rata CV tertinggi. Neural Network tidak dipilih karena F1 macro-nya paling rendah di antara model ML dan butuh TensorFlow di server, sehingga image deploy jauh lebih besar. Pada data uji: precision kelas "tidak memperpanjang" 0,573, recall 0,701, F1 weighted 0,720.
+
+**Ketidakseimbangan kelas** (34,6% tidak memperpanjang vs 65,4% memperpanjang):
+- Tanpa penanganan, recall kelas berisiko hanya 0,46-0,48, jadi lebih dari separuh member yang akan berhenti terlewat.
+- Dengan `class_weight="balanced"`, recall naik ke 0,60-0,72 dan F1 kelas berisiko naik sekitar 0,05-0,07. Precision turun, tetapi bagi admin melewatkan member berisiko lebih mahal daripada mengirim pengingat yang ternyata tidak perlu.
+- SMOTE dicoba sebagai pembanding dan hasilnya hampir sama, jadi dipilih `class_weight` yang lebih sederhana.
+
+**Tuning hyperparameter** dengan `GridSearchCV` (`max_depth` ∈ {None, 4, 8}, `min_samples_leaf` ∈ {1, 5, 20}). Hasil terbaik `max_depth=4`, `min_samples_leaf=20` menaikkan F1 macro Random Forest dari 0,670 ke 0,693 dan ROC-AUC dari 0,735 ke 0,759.
+
+Detail lengkap, termasuk pembanding anomaly detection: [docs/03-model-dan-evaluasi.md](docs/03-model-dan-evaluasi.md).
 
 File model ada di [`models/`](models) dan di [Google Drive](https://drive.google.com/drive/folders/1a59am9bCVfURNbzt5m-uV2Xv1RnfDGUZ).
+
+## Draf pesan (Gemini)
+
+Gemini (`gemini-3.5-flash-lite`) menyusun pesan dari nama, paket, dan tanggal jatuh tempo, dengan prompt few-shot. Validator memastikan nama, paket, dan tanggal sesuai data, serta menolak promo, diskon, harga, dan tautan. Jika Gemini gagal (timeout, kuota habis, key salah) atau draf tidak lolos validator, layanan memakai template pesan standar. Diuji pada 10 member dengan Gemini asli: 10/10 lolos validator. Detail: [docs/04-draf-pesan-gemini.md](docs/04-draf-pesan-gemini.md).
+
+## Sumber data dan library
+
+- **Data:** dataset dummy (simulasi) buatan tim DS A26-CS109, [summit-gym-ds](https://github.com/Asah-A26-CS109/summit-gym-ds). Struktur kolom berasal dari Summit Gym; isinya bukan data asli UMKM. Label dan split latih/uji juga dari tim DS. Tidak ada dataset publik atau model pretrained yang dipakai.
+- **Library dan layanan:** scikit-learn, imbalanced-learn, TensorFlow/Keras (pembanding), pandas, NumPy, joblib, FastAPI, Uvicorn, Pydantic, Google Gemini API (`google-genai`), pytest, SnapDeploy.
+
+Tabel lengkap beserta tautan sumber dan keterbatasan data dummy: [docs/08-data-dan-sumber.md](docs/08-data-dan-sumber.md).
+
+## Pengujian
+
+Evaluasi pada data uji terpisah, uji input salah (422, server tidak crash), uji kegagalan Gemini (beralih ke template), uji di server deploy, dan 107 tes otomatis lulus. Detail: [docs/07-pengujian.md](docs/07-pengujian.md).
 
 ## Mulai cepat
 
