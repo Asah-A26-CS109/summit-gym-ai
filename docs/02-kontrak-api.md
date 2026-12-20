@@ -40,6 +40,12 @@ Swagger interaktif ada di `/docs` pada server yang berjalan. Koleksi Bruno untuk
 
 Menerima 1-100 member per panggilan. `tanggal_acuan` opsional (default hari ini WIB).
 
+> **Cakupan prediksi: hanya member aktif.** Model dilatih untuk menilai periode yang **belum berakhir**, dengan titik prediksi 7 hari sebelum `tanggal_akhir` (lihat [01-masalah-dan-definisi.md](01-masalah-dan-definisi.md)). Kirim hanya member dengan `tanggal_akhir >= tanggal_acuan`. Hasil paling sesuai untuk member yang jatuh temponya dalam sekitar 14 hari.
+>
+> Layanan ini **tidak menolak** member yang sudah berakhir, supaya satu member tidak membuat seluruh batch gagal (422). Skor untuk member seperti itu tidak bermakna: periodenya sudah lewat, jadi member tersebut memang sudah tidak memperpanjang. Penyaringan dilakukan di pemanggil (backend), dan frontend sebaiknya tidak menampilkan label risiko untuk member berstatus kedaluwarsa.
+>
+> Fitur dihitung dari kunjungan 60 hari sebelum `tanggal_acuan`. Jika data kunjungan tidak berada di dalam periode membership, hampir semua member akan terbaca tanpa kunjungan dan berlabel Tinggi.
+
 Request:
 
 ```json

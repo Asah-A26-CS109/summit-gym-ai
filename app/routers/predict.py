@@ -15,6 +15,12 @@ router = APIRouter(prefix="/api/v1", tags=["Prediksi"], dependencies=[Depends(ve
     "/predict-renewal-risk",
     response_model=ApiResponse[PredictData],
     summary="Prediksi risiko member tidak memperpanjang (1-100 member per panggilan)",
+    description=(
+        "Hanya untuk member aktif: kirim member dengan tanggal_akhir >= tanggal_acuan. "
+        "Model dilatih pada titik 7 hari sebelum masa aktif berakhir; skor untuk member "
+        "yang periodenya sudah berakhir tidak bermakna. Member seperti itu tidak ditolak "
+        "agar satu member tidak menggagalkan seluruh batch, jadi penyaringan dilakukan di backend."
+    ),
 )
 def predict_renewal_risk(
     body: PredictRequest, model: ModelService = Depends(get_model_service)

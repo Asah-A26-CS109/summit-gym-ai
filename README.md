@@ -20,7 +20,7 @@ React (frontend) -> Express (summit-gym-backend) -> FastAPI (repo ini) -> Gemini
 | Endpoint | Fungsi |
 |---|---|
 | `GET /health` | Status layanan, model, dan Gemini |
-| `POST /api/v1/predict-renewal-risk` | Skor dan label risiko untuk 1-100 member |
+| `POST /api/v1/predict-renewal-risk` | Skor dan label risiko untuk 1-100 member aktif (`tanggal_akhir >= tanggal_acuan`) |
 | `POST /api/v1/generate-reminder` | Draf pesan pengingat untuk satu member |
 
 `/api/v1/*` wajib header `X-API-Key`. Swagger ada di `/docs`. Contoh request dan response: [docs/02-kontrak-api.md](docs/02-kontrak-api.md).
