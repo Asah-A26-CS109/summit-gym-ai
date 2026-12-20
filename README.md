@@ -4,6 +4,15 @@ Layanan AI berbasis FastAPI untuk capstone Asah 2026, tim A26-CS109, UMKM Summit
 
 **Status:** sudah di-deploy di SnapDeploy dan sudah dipanggil oleh backend Express. Model dilatih pada data dummy, jadi angkanya bukan klaim performa pada data asli.
 
+## Catatan penting
+
+- **Server perlu dibangunkan dulu.** Layanan di SnapDeploy tidur setelah 15 menit tanpa trafik. Buka `/health` di browser dan tunggu 60-90 detik sebelum mencoba Swagger atau fitur AI di aplikasi.
+- **Endpoint tidak terbuka untuk umum.** `/api/v1/*` memerlukan `X-API-Key` yang hanya dibagikan ke backend. `/health` dan `/docs` bisa dibuka tanpa key.
+- **Label risiko hanya untuk member aktif.** Model memprediksi pada titik 7 hari sebelum masa aktif berakhir. Untuk member yang sudah kedaluwarsa, hasilnya sudah terjadi, jadi skornya tidak bermakna. Di aplikasi, backend memperbarui label setiap malam (cron), bukan setiap kali halaman dibuka.
+- **Label bergantung pada data kunjungan.** Faktor terkuat adalah frekuensi kunjungan dalam 30 hari terakhir. Di data latih, member rata-rata datang sekitar 10 kali sebulan. Jika data kunjungan di database aplikasi sedikit atau tanggalnya di luar masa membership, hampir semua member akan berlabel Tinggi. Itu mencerminkan datanya, bukan kesalahan model.
+- **Data dummy, angka terbatas.** Pada data uji, aturan sederhana berbasis kunjungan mendapat F1 macro setara Random Forest (selisih masih dalam variasi CV). Model dipakai karena memberi skor bertingkat dan siap dilatih ulang saat data asli tersedia. Lihat [docs/03-model-dan-evaluasi.md](docs/03-model-dan-evaluasi.md).
+- **Draf pesan hanya draf.** Tidak ada pesan yang dikirim otomatis. Admin menyalin dan menyunting sendiri. Nomor telepon dan alamat tidak dikirim ke layanan AI maupun Gemini.
+
 ## Masalah dan fitur
 
 Admin Summit Gym mengecek buku catatan secara manual untuk tahu member mana yang hampir jatuh tempo, lalu menebak siapa yang mungkin tidak memperpanjang. Layanan ini menyediakan dua fitur:
